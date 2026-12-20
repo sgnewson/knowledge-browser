@@ -827,6 +827,61 @@ main {
   }
 }
 
+.help-overlay {
+  width: min(22rem, calc(100vw - 32px));
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.help-overlay::backdrop {
+  background: color-mix(in srgb, var(--ink) 42%, transparent);
+}
+
+.help-card {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px 18px 16px;
+  box-shadow: var(--shadow);
+}
+
+.help-card h2 {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.help-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px 16px;
+  align-items: center;
+  margin: 14px 0 0;
+}
+
+.help-card dt,
+.help-card dd {
+  margin: 0;
+}
+
+.help-card kbd {
+  display: inline-block;
+  min-width: 1.4rem;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  text-align: center;
+}
+
 .mobile-bar,
 .drawer-backdrop {
   display: none;

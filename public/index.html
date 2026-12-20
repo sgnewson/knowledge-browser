@@ -74,7 +74,7 @@
             spellcheck="false"
             placeholder="Search a topic"
           />
-          <button type="submit" class="search-btn">New</button>
+          <button type="submit" class="search-btn">Go</button>
         </form>
         <h2 class="tools-heading">Length</h2>
         <div class="controls">
@@ -100,6 +100,19 @@
     </div>
 
     <button type="button" id="drawer-backdrop" class="drawer-backdrop" hidden aria-label="Close panel"></button>
+
+    <dialog id="help-overlay" class="help-overlay">
+      <div class="help-card">
+        <h2>Shortcuts</h2>
+        <dl>
+          <dt><kbd>?</kbd></dt><dd>Show this</dd>
+          <dt><kbd>/</kbd></dt><dd>Search</dd>
+          <dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Short, medium, long</dd>
+          <dt><kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd></dt><dd>Move through history</dd>
+          <dt><kbd>esc</kbd></dt><dd>Close</dd>
+        </dl>
+      </div>
+    </dialog>
 
     <div id="selection-chip" class="selection-chip" hidden>
       <button type="button" id="selection-open">Open as link</button>

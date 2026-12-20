@@ -84,12 +84,58 @@
     saveSession();
   });
 
+  const helpOverlay = document.getElementById("help-overlay");
+  helpOverlay?.addEventListener("click", (event) => {
+    if (event.target === helpOverlay) helpOverlay.close();
+  });
+
+  function setLength(length) {
+    if (!length || length === settings.length) return;
+    settings.length = length;
+    saveSettings();
+    syncControls();
+    applySettingsToCurrent(false);
+  }
+
+  function focusSearch() {
+    const input = homeEl.hidden ? searchInput : homeSearchInput;
+    if (!input) return;
+    if (input === searchInput && window.matchMedia("(max-width: 860px)").matches) {
+      document.body.classList.add("show-tools");
+      document.body.classList.remove("show-history");
+      document.getElementById("open-tools")?.setAttribute("aria-expanded", "true");
+      document.getElementById("open-history")?.setAttribute("aria-expanded", "false");
+    }
+    input.focus();
+    input.select();
+  }
+
   window.addEventListener("keydown", (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (!"hjkl".includes(event.key)) return;
     const field = document.activeElement;
     const tag = field?.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || field?.isContentEditable) return;
+    const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || field?.isContentEditable;
+    if (event.key === "Escape" && helpOverlay?.open) {
+      helpOverlay.close();
+      return;
+    }
+    if (typing || helpOverlay?.open) return;
+    if (event.key === "?") {
+      event.preventDefault();
+      helpOverlay?.showModal();
+      return;
+    }
+    if (event.key === "/") {
+      event.preventDefault();
+      focusSearch();
+      return;
+    }
+    if (event.key === "1" || event.key === "2" || event.key === "3") {
+      event.preventDefault();
+      setLength(["short", "medium", "long"][Number(event.key) - 1]);
+      return;
+    }
+    if (!"hjkl".includes(event.key)) return;
     const next = graphNeighbor(event.key);
     if (!next) return;
     event.preventDefault();
@@ -97,13 +143,7 @@
   });
 
   lengthButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      if (button.dataset.length === settings.length) return;
-      settings.length = button.dataset.length;
-      saveSettings();
-      syncControls();
-      applySettingsToCurrent(false);
-    });
+    button.addEventListener("click", () => setLength(button.dataset.length));
   });
 
   modelSelect.addEventListener("change", () => {
