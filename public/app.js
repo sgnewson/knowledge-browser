@@ -1225,7 +1225,7 @@
     let lastY = window.scrollY;
     const showMobileBar = () => document.body.classList.remove("hide-mobile-bar");
     window.addEventListener("scroll", () => {
-      if (!narrowQuery.matches || inFlight.size || document.body.classList.contains("show-history") || document.body.classList.contains("show-tools")) {
+      if (!narrowQuery.matches || document.body.classList.contains("show-history") || document.body.classList.contains("show-tools")) {
         showMobileBar();
         lastY = window.scrollY;
         return;
