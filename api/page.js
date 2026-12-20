@@ -24,7 +24,9 @@ export default async function handler(req, res) {
       res.status(503).json({ error: "AI Gateway is not signed in on this deployment." });
       return;
     }
-    const markdown = await generatePage(token, parsed);
+    const generated = await generatePage(token, parsed);
+    logPage(parsed, generated.timing);
+    const markdown = generated.markdown;
     res.status(200).json({
       title: extractTitle(markdown) || parsed.query,
       markdown,
@@ -36,7 +38,7 @@ export default async function handler(req, res) {
     });
   } catch (err) {
     const status = err?.status;
-    console.error("page generation failed:", status || "", err instanceof Error ? err.message : "unknown");
+    logPage(parsed, err?.timing, err instanceof Error ? err.message : "unknown");
     const error =
       status === 401 || status === 403
         ? "AI Gateway refused the deployment credential."
@@ -45,6 +47,25 @@ export default async function handler(req, res) {
           : "The model could not generate this page. Try again.";
     res.status(502).json({ error });
   }
+}
+
+function logPage(parsed, timing, error) {
+  const entry = {
+    operation: "knowledge-browser.page",
+    term: parsed.query,
+    context: parsed.trail,
+    length: parsed.length,
+    model: parsed.model,
+    effort: parsed.effort || null,
+    firstTokenMs: timing?.firstTokenMs ?? null,
+    lastTokenMs: timing?.lastTokenMs ?? null,
+  };
+  if (error) {
+    entry.error = error;
+    console.error(JSON.stringify(entry));
+    return;
+  }
+  console.log(JSON.stringify(entry));
 }
 
 function readBody(req) {
