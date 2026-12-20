@@ -672,24 +672,21 @@
     return { nodes: nodesOut, edges, maxCol };
   }
 
+  function keepNodeVisible(node, scroller) {
+    const box = scroller.getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    if (rect.left < box.left) scroller.scrollLeft -= box.left - rect.left + 16;
+    else if (rect.right > box.right) scroller.scrollLeft += rect.right - box.right + 16;
+    if (rect.top < box.top) scroller.scrollTop -= box.top - rect.top + 12;
+    else if (rect.bottom > box.bottom) scroller.scrollTop += rect.bottom - box.bottom + 12;
+  }
+
   function drawGraphLines(edges) {
     requestAnimationFrame(() => {
       const scroller = document.getElementById("graph-scroll");
       const current = treeEl.querySelector(".is-current");
-      const focus = scrollGraphTo ? treeEl.querySelector(`[data-id="${scrollGraphTo}"]`) : null;
       scrollGraphTo = null;
-      if (focus && scroller) {
-        const left = focus.offsetLeft;
-        const right = left + focus.offsetWidth;
-        const top = focus.offsetTop;
-        const bottom = top + focus.offsetHeight;
-        if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) {
-          scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3);
-        }
-        if (left < scroller.scrollLeft || right > scroller.scrollLeft + scroller.clientWidth) {
-          scroller.scrollLeft = Math.max(0, left - 12);
-        }
-      }
+      if (current && scroller) keepNodeVisible(current, scroller);
       treeEl.querySelector(".graph-lines")?.remove();
       if (!edges.length) return;
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
