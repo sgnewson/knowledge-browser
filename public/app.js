@@ -253,7 +253,7 @@
   function nodeTitle(node) {
     const variant = node?.variants?.[node.activeKey];
     const title = variant?.title || node?.query || "Untitled";
-    const size = node?.length || variant?.length;
+    const size = { short: "S", medium: "M", long: "L" }[node?.length || variant?.length];
     return size ? `${title} · ${size}` : title;
   }
 
