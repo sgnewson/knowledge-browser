@@ -312,10 +312,29 @@
     return page.variants[page.activeKey] || null;
   }
 
+  function pageScroller() {
+    return window.matchMedia("(min-width: 861px)").matches ? document.querySelector(".center") : document.scrollingElement;
+  }
+
+  function pageScrollY() {
+    const scroller = pageScroller();
+    return scroller === document.scrollingElement ? window.scrollY : scroller?.scrollTop || 0;
+  }
+
+  function setPageScroll(y) {
+    const scroller = pageScroller();
+    if (!scroller || scroller === document.scrollingElement) {
+      window.scrollTo(0, y);
+      document.documentElement.scrollTop = y;
+      return;
+    }
+    scroller.scrollTop = y;
+  }
+
   function snapshotScroll() {
     const page = currentPage();
     const variant = activeVariant(page);
-    if (variant && variant.status === "ready") variant.scrollY = window.scrollY;
+    if (variant && variant.status === "ready") variant.scrollY = pageScrollY();
   }
 
   function openFromCurrent(term) {
@@ -365,7 +384,7 @@
     ensureVariant(page, settings, false);
     saveSession();
     render();
-    window.scrollTo(0, 0);
+    setPageScroll(0);
   }
 
   function applySettingsToCurrent(force) {
@@ -376,7 +395,7 @@
     ensureVariant(page, { ...settings }, force);
     render();
     if (!force) restoreScroll(activeVariant(page));
-    else window.scrollTo(0, 0);
+    else setPageScroll(0);
     saveSession();
   }
 
@@ -487,7 +506,7 @@
         markdown: finalMarkdown,
         html: KnowledgeMarkdown.renderMarkdown(finalMarkdown),
         error: "",
-        scrollY: currentPage() === page && page.activeKey === key ? window.scrollY : page.variants[key].scrollY || 0,
+        scrollY: currentPage() === page && page.activeKey === key ? pageScrollY() : page.variants[key].scrollY || 0,
         length: data.length || spec.length,
         model: data.model || spec.model,
         effort: data.effort || spec.effort || "",
@@ -549,10 +568,7 @@
 
   function restoreScroll(variant) {
     const y = variant && variant.status === "ready" ? variant.scrollY || 0 : 0;
-    const apply = () => {
-      window.scrollTo(0, y);
-      document.documentElement.scrollTop = y;
-    };
+    const apply = () => setPageScroll(y);
     apply();
     requestAnimationFrame(() => {
       apply();
