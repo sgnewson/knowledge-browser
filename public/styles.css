@@ -212,8 +212,8 @@ body.is-resizing {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  margin-bottom: 18px;
+  gap: 10px;
+  margin-bottom: 0;
 }
 
 .new-history label {
@@ -487,23 +487,35 @@ body.is-resizing {
 }
 
 .side-tools .tools-heading {
+  margin-top: 22px;
   text-align: center;
 }
 
 .side-tools .controls {
-  margin: 14px 0 0;
+  width: 100%;
+  margin: 8px 0 0;
+  gap: 12px;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
 }
 
 .side-tools .picker {
   width: 100%;
+  gap: 6px;
   align-items: center;
   text-align: center;
 }
 
 .side-tools .segment {
   display: flex;
+  width: 100%;
+  min-height: 42px;
+}
+
+.side-tools .segment-btn,
+.side-tools .picker select,
+.side-tools .regen-btn {
+  min-height: 42px;
 }
 
 .side-tools .segment-btn {
