@@ -495,6 +495,11 @@ body.is-resizing {
   text-align: center;
 }
 
+.side-tools .debug-btn {
+  align-self: center;
+  margin-top: 8px;
+}
+
 .side-spacer {
   flex: 1 1 auto;
   min-height: 1.5rem;
