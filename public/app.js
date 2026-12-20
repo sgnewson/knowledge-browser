@@ -55,6 +55,7 @@
   sessionBtn.textContent = sessionId;
   sessionBtn.addEventListener("click", copySessionLink);
   bindHistoryResize();
+  bindMobileDrawers();
   newSessionBtn.addEventListener("click", () => {
     const next = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const url = new URL(location.href);
@@ -820,6 +821,32 @@
   function hideChip() {
     chip.hidden = true;
     selectedTerm = "";
+  }
+
+  function bindMobileDrawers() {
+    const backdrop = document.getElementById("drawer-backdrop");
+    const historyBtn = document.getElementById("open-history");
+    const toolsBtn = document.getElementById("open-tools");
+    const setDrawer = (name) => {
+      document.body.classList.toggle("show-history", name === "history");
+      document.body.classList.toggle("show-tools", name === "tools");
+      historyBtn?.setAttribute("aria-expanded", name === "history" ? "true" : "false");
+      toolsBtn?.setAttribute("aria-expanded", name === "tools" ? "true" : "false");
+    };
+    historyBtn?.addEventListener("click", () => {
+      setDrawer(document.body.classList.contains("show-history") ? null : "history");
+    });
+    toolsBtn?.addEventListener("click", () => {
+      setDrawer(document.body.classList.contains("show-tools") ? null : "tools");
+    });
+    backdrop?.addEventListener("click", () => setDrawer(null));
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setDrawer(null);
+    });
+    treeEl.addEventListener("click", (event) => {
+      if (event.target.closest(".graph-node")) setDrawer(null);
+    });
+    searchForm.addEventListener("submit", () => setDrawer(null));
   }
 
   function bindHistoryResize() {

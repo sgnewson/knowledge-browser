@@ -12,7 +12,7 @@
   </head>
   <body>
     <div class="app">
-      <aside class="history-bar">
+      <aside id="history-panel" class="history-bar">
         <div class="side-head">
           <h2>History</h2>
           <p class="key-hint">hjkl</p>
@@ -24,6 +24,10 @@
       <div id="history-resize" class="history-resize" role="separator" aria-orientation="vertical" aria-label="Resize history"></div>
 
       <div class="center">
+      <div class="mobile-bar">
+        <button type="button" id="open-history" class="mobile-tab" aria-expanded="false" aria-controls="history-panel">History</button>
+        <button type="button" id="open-tools" class="mobile-tab" aria-expanded="false" aria-controls="tools-panel">Page</button>
+      </div>
       <main id="main">
         <section id="home" class="home">
           <p class="eyebrow">Knowledge Browser</p>
@@ -47,7 +51,7 @@
       </main>
       </div>
 
-      <aside class="side side-tools">
+      <aside id="tools-panel" class="side side-tools">
         <form id="search-form" class="search new-history" role="search">
           <label for="search-input">New history</label>
           <input
@@ -83,6 +87,8 @@
         </div>
       </aside>
     </div>
+
+    <button type="button" id="drawer-backdrop" class="drawer-backdrop" hidden aria-label="Close panel"></button>
 
     <div id="selection-chip" class="selection-chip" hidden>
       <button type="button" id="selection-open">Open as link</button>
