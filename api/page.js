@@ -1,5 +1,5 @@
 import { getVercelOidcToken } from "@vercel/oidc";
-import { extractTitle, generatePage, parsePageRequest } from "../lib/gateway.js";
+import { extractTitle, fullPrompt, generatePage, parsePageRequest } from "../lib/gateway.js";
 
 export const config = {
   maxDuration: 120,
@@ -36,6 +36,8 @@ export async function POST(request) {
           send({ type: "error", error: "AI Gateway is not signed in on this deployment." });
           return;
         }
+        const prompt = fullPrompt(parsed);
+        send({ type: "prompt", prompt });
         const generated = await generatePage(
           token,
           parsed,
@@ -54,6 +56,7 @@ export async function POST(request) {
           length: parsed.length,
           model: parsed.model,
           effort: parsed.effort,
+          prompt,
         });
       } catch (err) {
         if (abortController.signal.aborted) return;

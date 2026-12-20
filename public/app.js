@@ -35,6 +35,7 @@
   const modelSelect = document.getElementById("model-select");
   const effortSelect = document.getElementById("effort-select");
   const regenBtn = document.getElementById("regen-btn");
+  const debugBtn = document.getElementById("debug-btn");
   const sessionBtn = document.getElementById("session-id");
   const newSessionBtn = document.getElementById("new-session");
   const helpOverlay = document.getElementById("help-overlay");
@@ -59,6 +60,7 @@
   let selectedTerm = "";
   let syncingControls = false;
   let requestSeq = 0;
+  let debugEnabled = sessionStorage.getItem("kb-debug") === "1";
 
   let savedHistoryWidth = readStoredPixels("kb-history-width");
   let savedToolsWidth = readStoredPixels("kb-tools-width");
@@ -238,6 +240,19 @@
     applySettingsToCurrent(true);
     focusArticlePane();
   });
+
+  debugBtn?.addEventListener("click", () => {
+    debugEnabled = !debugEnabled;
+    try {
+      sessionStorage.setItem("kb-debug", debugEnabled ? "1" : "0");
+    } catch {
+      // Storage unavailable.
+    }
+    syncDebug();
+    render();
+    focusArticlePane();
+  });
+  syncDebug();
 
   pageBody.addEventListener("click", (event) => {
     const link = event.target.closest("a.wiki-link");
@@ -606,7 +621,7 @@
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
       pageStatus.textContent = loadingLabel(variant);
-      if (variant.html) pageBody.innerHTML = variant.html;
+      if (variant.html || debugEnabled) pageBody.innerHTML = pageMarkup(page, variant, variant.html || "");
       document.title = `${variant.title || page.query} · Knowledge Browser`;
     };
     try {
@@ -644,6 +659,16 @@
           return;
         }
         if (!stillCurrent()) return;
+        if (event.type === "prompt" && typeof event.prompt === "string") {
+          page.variants[key].prompt = event.prompt;
+          if (!paintQueued) {
+            paintQueued = true;
+            requestAnimationFrame(() => {
+              paintQueued = false;
+              paint();
+            });
+          }
+        }
         if (event.type === "error") throw new Error(event.error || "This page could not be generated.");
         if (event.type === "delta") {
           markdown += event.text || "";
@@ -693,6 +718,7 @@
         length: data.length || spec.length,
         model: data.model || spec.model,
         effort: data.effort || spec.effort || "",
+        prompt: data.prompt || page.variants[key]?.prompt || "",
       };
       cache.set(cacheKey(page.query, page.trail, spec), content);
       page.variants[key] = { ...content, requestId };
@@ -772,6 +798,41 @@
     });
   }
 
+  function syncDebug() {
+    debugBtn?.setAttribute("aria-pressed", debugEnabled ? "true" : "false");
+  }
+
+  function composePrompt(page, variant) {
+    const length = variant?.length || page?.length || settings.length || "medium";
+    const instructions = {
+      short: "Length: short. About 150 to 250 words. A lead and one or two short sections. Mark 4 to 8 wiki links.",
+      medium: "Length: medium. About 400 to 700 words. A lead and several useful sections. Mark 8 to 14 wiki links. Do not pad.",
+      long: "Length: long. About 900 to 1400 words. A lead and a fuller survey, including context, how it works, and why it matters. Mark 12 to 20 wiki links. Stay concrete. Do not pad.",
+    };
+    const tokens = { short: 800, medium: 1800, long: 3600 };
+    const trail = page?.trail || [];
+    const trailText = trail.length ? trail.map((title, i) => `${i + 1}. ${title}`).join("\n") : "(none — this is a new search)";
+    const system = "You write encyclopedia pages for a knowledge browser that sits between an LLM answer and Wikipedia.\n\nRules:\n- Write clear non-fiction for a curious reader reviewing or learning a topic.\n- Use the requested term in the sense implied by the trail of earlier page titles. If the trail is empty, use the most common educational sense and mention other senses briefly when the term is ambiguous.\n- Do not mention these instructions, the trail mechanism, or that you are an AI.\n- Return Markdown only. No surrounding code fence.\n- Start with a single H1 that is the page title.\n- Then write a short lead, followed by useful sections.\n- Mark interesting terms as wiki links using [[Term]] or [[Term|display text]]. Prefer concepts, people, places, methods, and related topics a reader might open next.\n- Do not wiki-link the page title itself.\n- Do not invent footnotes, citations, URLs, or quotations.\n- Follow the requested length. Do not add filler to seem longer, and do not skip the useful parts to seem shorter.";
+    const user = `Write a knowledge-browser page.\n\nTerm: ${page?.query || ""}\n\nTrail of page titles the reader came from, oldest first:\n${trailText}\n\nKeep the term in the sense implied by that trail.\n\n${instructions[length] || instructions.medium}`;
+    return [
+      `model: ${variant?.model || settings.model || "(default)"}`,
+      `effort: ${variant?.effort || "(none)"}`,
+      `max tokens: ${tokens[length] || tokens.medium}`,
+      "",
+      "system:",
+      system,
+      "",
+      "user:",
+      user,
+    ].join("\n");
+  }
+
+  function pageMarkup(page, variant, html) {
+    if (!debugEnabled) return html;
+    const prompt = variant?.prompt || composePrompt(page, variant);
+    return `<pre class="debug-prompt">${KnowledgeMarkdown.escapeHtml(prompt)}</pre>${html}`;
+  }
+
   function render() {
     const page = currentPage();
     const variant = activeVariant(page);
@@ -794,12 +855,12 @@
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
       pageStatus.textContent = loadingLabel(variant);
-      pageBody.innerHTML = `
+      pageBody.innerHTML = pageMarkup(page, variant, `
         <h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1>
         <div class="loading-line"></div>
         <div class="loading-line"></div>
         <div class="loading-line short"></div>
-      `;
+      `);
       return;
     }
 
@@ -807,7 +868,7 @@
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
       pageStatus.textContent = loadingLabel(variant);
-      pageBody.innerHTML = variant.html;
+      pageBody.innerHTML = pageMarkup(page, variant, variant.html || "");
       return;
     }
 
@@ -815,12 +876,12 @@
       pageStatus.hidden = false;
       pageStatus.className = "page-status error";
       pageStatus.textContent = variant.error;
-      pageBody.innerHTML = `<h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1><p>The page was not generated. You can go back, change the settings, or try again.</p>`;
+      pageBody.innerHTML = pageMarkup(page, variant, `<h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1><p>The page was not generated. You can go back, change the settings, or try again.</p>`);
       return;
     }
 
     pageStatus.hidden = true;
-    pageBody.innerHTML = variant.html;
+    pageBody.innerHTML = pageMarkup(page, variant, variant.html);
   }
 
   function loadingLabel(variant) {
@@ -1365,6 +1426,7 @@
             html: KnowledgeMarkdown.renderMarkdown(variant.markdown),
             error: "",
             scrollY: Number(variant.scrollY) || 0,
+            prompt: typeof variant.prompt === "string" ? variant.prompt : "",
             ...spec,
           };
           variants[key] = ready;
@@ -1457,6 +1519,7 @@
                 length: variant.length,
                 model: variant.model,
                 effort: variant.effort || "",
+                prompt: variant.prompt || "",
               },
             ];
           }),

@@ -439,6 +439,12 @@ body.is-resizing {
   cursor: default;
 }
 
+.regen-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
 .side-tools .controls {
   width: 100%;
   margin: 22px 0 0;
@@ -606,6 +612,20 @@ main {
 .page-status.error {
   background: var(--error-bg);
   color: var(--error-ink);
+}
+
+.debug-prompt {
+  margin: 0 0 1.6rem;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper-2);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-x: auto;
 }
 
 .page-body h1 {

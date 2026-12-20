@@ -12,6 +12,7 @@ import {
   buildUserPrompt,
   combineSignals,
   extractTitle,
+  fullPrompt,
   gatewayStatus,
   generatePage as generateGatewayPage,
   parsePageRequest,
@@ -205,6 +206,15 @@ async function handlePage(body, res) {
     if (res.writableEnded || res.destroyed) return;
     res.write(`data: ${JSON.stringify(payload)}\n\n`);
   };
+  const prompt = fullPrompt({
+    query,
+    trail,
+    length,
+    model,
+    effort,
+    maxTokens: LENGTHS[length]?.maxTokens,
+  });
+  sendEvent({ type: "prompt", prompt });
 
   try {
     let markdown = "";
@@ -248,6 +258,7 @@ async function handlePage(body, res) {
       length,
       model,
       effort,
+      prompt,
     });
   } catch (err) {
     if (abortController.signal.aborted) return;
