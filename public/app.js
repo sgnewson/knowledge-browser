@@ -99,10 +99,18 @@
   lengthButtons.forEach((button) => {
     button.addEventListener("click", () => {
       if (button.dataset.length === settings.length) return;
-      settings.length = button.dataset.length;
+      const nextLength = button.dataset.length;
+      settings.length = nextLength;
       saveSettings();
       syncControls();
-      applySettingsToCurrent(false);
+      const page = currentPage();
+      if (!page) return;
+      const child = page.children.map(nodeById).find((node) => node && node.query.toLowerCase() === page.query.toLowerCase() && (node.length || "medium") === nextLength);
+      if (child) {
+        moveTo(child.id, "push");
+        return;
+      }
+      openPage(page.query, page.trail.slice(), page, nextLength);
     });
   });
 
@@ -244,7 +252,9 @@
 
   function nodeTitle(node) {
     const variant = node?.variants?.[node.activeKey];
-    return variant?.title || node?.query || "Untitled";
+    const title = variant?.title || node?.query || "Untitled";
+    const size = node?.length || variant?.length;
+    return size ? `${title} · ${size}` : title;
   }
 
   function forwardTarget() {
@@ -286,13 +296,14 @@
     openPage(term, trail, page);
   }
 
-  function openPage(query, trail, parent) {
+  function openPage(query, trail, parent, requestedLength) {
     snapshotScroll();
     hideChip();
     const siblings = parent
       ? parent.children.map(nodeById)
       : nodes.filter((node) => !node.parentId);
-    const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase());
+    const length = requestedLength || settings.length || "medium";
+    const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase() && (node.length || "medium") === length);
     if (existing) {
       if (parent) parent.activeChildId = existing.id;
       moveTo(existing.id, "push");
@@ -304,6 +315,7 @@
       children: [],
       activeChildId: null,
       query,
+      length,
       trail: trail.slice(),
       variants: {},
       activeKey: variantKey(),
@@ -492,7 +504,7 @@
     if (page) {
       const variant = activeVariant(page);
       if (variant) {
-        settings.length = variant.length || settings.length;
+        settings.length = page.length || variant.length || settings.length;
         settings.model = variant.model || settings.model;
         settings.effort = variant.effort || "";
         saveSettings();
@@ -995,6 +1007,7 @@
         activeChildId: raw.activeChildId || null,
         columnId: raw.columnId || null,
         row: Number(raw.row) || 0,
+        length: raw.length || "",
         query: raw.query,
         trail,
         variants,
@@ -1009,10 +1022,10 @@
     homeReturnId = currentId;
     const page = currentPage();
     const variant = activeVariant(page);
-    if (variant) {
-      settings.length = variant.length || settings.length;
-      settings.model = variant.model || settings.model;
-      settings.effort = variant.effort || "";
+    if (page || variant) {
+      settings.length = page?.length || variant?.length || settings.length;
+      settings.model = variant?.model || settings.model;
+      settings.effort = variant?.effort || "";
     }
     if (page && (!variant || variant.status === "pending")) {
       ensureVariant(page, variant || { ...settings }, false);
@@ -1031,6 +1044,7 @@
         activeChildId: page.activeChildId,
         columnId: page.columnId,
         row: page.row,
+        length: page.length || "",
         query: page.query,
         trail: page.trail,
         activeKey: page.activeKey,
