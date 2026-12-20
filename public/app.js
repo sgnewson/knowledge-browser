@@ -841,6 +841,9 @@
       setDrawer(document.body.classList.contains("show-tools") ? null : "tools");
     });
     backdrop?.addEventListener("click", () => setDrawer(null));
+    document.querySelectorAll(".drawer-close").forEach((button) => {
+      button.addEventListener("click", () => setDrawer(null));
+    });
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape") setDrawer(null);
     });

@@ -15,7 +15,7 @@
       <aside id="history-panel" class="history-bar">
         <div class="side-head">
           <h2>History</h2>
-          <p class="key-hint">hjkl</p>
+          <button type="button" class="drawer-close" aria-label="Close history">×</button>
         </div>
         <div id="graph-scroll" class="graph-scroll">
           <nav id="tree" class="graph" aria-label="Reading history"></nav>
@@ -52,6 +52,10 @@
       </div>
 
       <aside id="tools-panel" class="side side-tools">
+        <div class="side-head drawer-only">
+          <h2>Page</h2>
+          <button type="button" class="drawer-close" aria-label="Close page settings">×</button>
+        </div>
         <form id="search-form" class="search new-history" role="search">
           <label for="search-input">New history</label>
           <input
@@ -66,7 +70,7 @@
           />
           <button type="submit" class="search-btn">New</button>
         </form>
-        <h2>Page</h2>
+        <h2 class="tools-heading">Page</h2>
         <div class="controls">
           <div class="segment" role="radiogroup" aria-label="Article length">
             <button type="button" class="segment-btn" data-length="short" aria-pressed="false">Short</button>

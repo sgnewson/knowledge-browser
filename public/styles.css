@@ -249,12 +249,21 @@ body.is-resizing {
   margin-bottom: 8px;
 }
 
-.key-hint {
-  margin: 0;
-  color: var(--muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
+.drawer-close,
+.drawer-only {
+  display: none;
+}
+
+.drawer-close {
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .side .icon-btn {
@@ -766,6 +775,17 @@ main {
     background: var(--ink);
     color: var(--paper);
     border-color: var(--ink);
+  }
+
+  .drawer-close,
+  .drawer-only {
+    display: flex;
+  }
+
+  .drawer-only {
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
   }
 
   .history-bar,
