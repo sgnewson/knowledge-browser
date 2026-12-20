@@ -230,6 +230,11 @@ body.is-resizing {
 .new-history input,
 .new-history .search-btn {
   width: 100%;
+  flex: 0 0 auto;
+}
+
+.side-tools .new-history {
+  flex: 0 0 auto;
 }
 
 .side h2,
