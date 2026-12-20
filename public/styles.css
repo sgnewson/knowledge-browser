@@ -254,6 +254,20 @@ body.is-resizing {
 
 .side-tools .new-history {
   flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.side-tools .new-history input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.side-tools .new-history .search-btn {
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .side h2,
@@ -517,7 +531,7 @@ body.is-resizing {
   margin: 8px 0 0;
   gap: 12px;
   flex-direction: column;
-  align-items: stretch;
+  align-items: center;
 }
 
 .side-tools .picker {
@@ -529,24 +543,18 @@ body.is-resizing {
 
 .side-tools .segment {
   display: flex;
-  width: 100%;
-  min-height: 42px;
 }
 
-.side-tools .segment-btn,
-.side-tools .picker select,
-.side-tools .regen-btn {
-  min-height: 42px;
-}
-
-.side-tools .segment-btn {
-  flex: 1;
-}
-
-.side-tools .picker select,
-.side-tools .regen-btn {
+.side-tools .picker select {
   width: 100%;
   max-width: none;
+  min-height: 42px;
+}
+
+.side-tools .regen-btn {
+  width: auto;
+  min-height: 36px;
+  padding: 0 18px;
 }
 
 .session-id {
@@ -580,10 +588,9 @@ body.is-resizing {
 }
 
 .side-tools .new-history input {
-  flex: 0 0 auto;
-  height: 46px;
-  min-height: 46px;
-  max-height: 46px;
+  height: 42px;
+  min-height: 42px;
+  max-height: 42px;
 }
 
 .trail {
