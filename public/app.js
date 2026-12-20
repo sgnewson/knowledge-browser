@@ -64,6 +64,7 @@
   sessionBtn.textContent = sessionId;
   sessionBtn.addEventListener("click", copySessionLink);
   bindHistoryResize();
+  bindToolsResize();
   bindMobileDrawers();
 
   newSessionBtn.addEventListener("click", () => {
@@ -1147,6 +1148,35 @@
       const width = getComputedStyle(document.documentElement).getPropertyValue("--history-width").trim();
       if (width) localStorage.setItem("kb-history-width", width);
       scheduleGraphLines(false);
+    };
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
+  }
+
+  function bindToolsResize() {
+    const handle = document.getElementById("tools-resize");
+    const stored = localStorage.getItem("kb-tools-width");
+    if (stored) document.documentElement.style.setProperty("--tools-width", stored);
+    if (!handle) return;
+    let dragging = false;
+    handle.addEventListener("pointerdown", (event) => {
+      dragging = true;
+      handle.setPointerCapture(event.pointerId);
+      document.body.classList.add("is-resizing");
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      const history = document.getElementById("history-panel")?.getBoundingClientRect().width || 0;
+      const max = Math.max(180, window.innerWidth - history - 280);
+      const width = Math.min(Math.max(window.innerWidth - event.clientX, 180), Math.min(max, Math.round(window.innerWidth * 0.45)));
+      document.documentElement.style.setProperty("--tools-width", `${width}px`);
+    });
+    const stop = () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove("is-resizing");
+      const width = getComputedStyle(document.documentElement).getPropertyValue("--tools-width").trim();
+      if (width) localStorage.setItem("kb-tools-width", width);
     };
     handle.addEventListener("pointerup", stop);
     handle.addEventListener("pointercancel", stop);

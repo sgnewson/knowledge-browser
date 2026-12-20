@@ -82,7 +82,7 @@ select {
 
 .app {
   display: grid;
-  grid-template-columns: var(--history-width, 16rem) 6px minmax(0, 1fr) 14.5rem;
+  grid-template-columns: var(--history-width, 16rem) 6px minmax(0, 1fr) 6px var(--tools-width, 14.5rem);
   min-height: 100dvh;
 }
 
@@ -130,13 +130,13 @@ select {
   border-left: 1px solid var(--line);
 }
 
-.history-resize {
+.pane-resize {
   cursor: col-resize;
   touch-action: none;
 }
 
-.history-resize:hover,
-body.is-resizing .history-resize {
+.pane-resize:hover,
+body.is-resizing .pane-resize {
   background: var(--line);
 }
 
@@ -827,7 +827,7 @@ main {
     display: block;
   }
 
-  .history-resize {
+  .pane-resize {
     display: none;
   }
 
