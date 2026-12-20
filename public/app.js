@@ -861,6 +861,21 @@
       if (event.target.closest(".graph-node")) setDrawer(null);
     });
     searchForm.addEventListener("submit", () => setDrawer(null));
+
+    const narrow = window.matchMedia("(max-width: 860px)");
+    let lastY = window.scrollY;
+    window.addEventListener("scroll", () => {
+      if (!narrow.matches || document.body.classList.contains("show-history") || document.body.classList.contains("show-tools")) {
+        document.body.classList.remove("hide-mobile-bar");
+        lastY = window.scrollY;
+        return;
+      }
+      const y = window.scrollY;
+      const delta = y - lastY;
+      if (y < 24 || delta < -8) document.body.classList.remove("hide-mobile-bar");
+      else if (delta > 8) document.body.classList.add("hide-mobile-bar");
+      lastY = y;
+    }, { passive: true });
   }
 
   function bindHistoryResize() {
