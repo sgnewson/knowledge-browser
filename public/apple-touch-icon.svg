@@ -1,5 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
   <rect width="180" height="180" rx="40" fill="#1d1914"/>
-  <path d="M45 53h64A25 25 0 0 1 134 78v64H70A25 25 0 0 1 45 117V53Z" fill="#f6f1e7"/>
-  <path d="M62 78h50M62 100h40" stroke="#1b4f9c" stroke-width="9" stroke-linecap="round"/>
+  <!-- Open book -->
+  <path d="M30 50 L90 40 L150 50 L150 140 L90 150 L30 140 Z" fill="#f6f1e7"/>
+  <path d="M90 40 L90 150" stroke="#1d1914" stroke-width="2"/>
+  <!-- Left page K -->
+  <text x="60" y="105" font-family="system-ui, sans-serif" font-size="48" font-weight="600" fill="#1b4f9c" text-anchor="middle">K</text>
+  <!-- Right page B -->
+  <text x="120" y="105" font-family="system-ui, sans-serif" font-size="48" font-weight="600" fill="#1b4f9c" text-anchor="middle">B</text>
 </svg>
