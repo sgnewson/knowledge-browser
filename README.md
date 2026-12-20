@@ -8,13 +8,16 @@ The deployed app is locked with Vercel Authentication. Opening it requires a log
 
 ```bash
 cd /home/scott/Work/knowledge-browser
-export OPENAI_API_KEY=...   # or another supported key; see below
-node server.js
+node server.js --provider gateway
+# or
+node server.js --provider pi --model openai/gpt-4o-mini:low,medium,high
 ```
 
 Then open [http://127.0.0.1:4312](http://127.0.0.1:4312).
 
-The model key stays on the server. The browser never receives it. Do not put the model key in client files.
+Gateway mode reads `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` from the environment, `.env`, or `.env.local`. Pi mode runs the local `pi` command with tools disabled and does not persist a Pi session. Repeat `--model id:effort,effort` to fill the picker. The same list can be set with `KB_MODELS`, using a semicolon between models.
+
+The model key stays on the server. The browser never receives it. Do not put the model key in client files or commit it.
 
 ## Model key
 

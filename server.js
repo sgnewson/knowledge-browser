@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { generatePiPage, parseStartup, piReady, printDevHelp } from "./lib/dev.js";
 import {
   DEFAULT_LENGTH,
   DEFAULT_MODEL,
@@ -22,6 +23,19 @@ const PUBLIC_DIR = path.resolve(__dirname, "public");
 const PUBLIC_PREFIX = PUBLIC_DIR + path.sep;
 
 loadDotEnv(path.join(__dirname, ".env"));
+loadDotEnv(path.join(__dirname, ".env.local"));
+
+let startup;
+try {
+  startup = parseStartup(process.argv);
+} catch (err) {
+  console.error(err instanceof Error ? err.message : "Could not read startup options.");
+  process.exit(1);
+}
+if (startup.help) {
+  printDevHelp();
+  process.exit(0);
+}
 
 const PORT = Number(process.env.PORT || 4312);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -84,9 +98,11 @@ server.listen(PORT, HOST, () => {
   const status = publicStatus();
   console.log(`Knowledge Browser listening on http://${HOST}:${PORT}`);
   if (status.ready) {
+    const efforts = status.models.map((model) => `${model.id}${model.efforts?.length ? ` (${model.efforts.join(", ")})` : ""}`).join("; ");
     console.log(`Model ready: ${status.provider} / ${status.model}`);
+    if (efforts) console.log(`Models: ${efforts}`);
   } else {
-    console.log(`No model key found. Set ${status.missingEnv} (or another supported key) and restart.`);
+    console.log(status.message);
   }
 });
 
@@ -99,27 +115,38 @@ function publicStatus() {
   if (!config) {
     return {
       ready: false,
-      missingEnv: "OPENAI_API_KEY",
+      missingEnv: startup.provider === "gateway" ? "AI_GATEWAY_API_KEY" : "OPENAI_API_KEY",
       acceptedEnv: ACCEPTED_ENV,
-      message: "No model API key is set on the server. Export OPENAI_API_KEY or another supported key, then restart the app.",
+      message: missingMessage(),
       lengths: catalogLengths(),
-      models: MODELS.map(({ id, label, efforts }) => ({ id, label, efforts })),
-      defaultModel: DEFAULT_MODEL,
+      models: publicModels(startup.models.length ? startup.models : MODELS),
+      defaultModel: startup.models[0]?.id || DEFAULT_MODEL,
       defaultLength: DEFAULT_LENGTH,
     };
   }
-  if (config.kind === "gateway") {
+  if (config.kind === "gateway" && !startup.models.length && !startup.provider) {
     return gatewayStatus();
   }
   return {
-    ready: true,
+    ready: config.ready !== false,
     provider: config.provider,
     model: config.model,
+    message: config.message || "",
     lengths: catalogLengths(),
-    models: config.models,
+    models: publicModels(config.models),
     defaultModel: config.model,
     defaultLength: DEFAULT_LENGTH,
   };
+}
+
+function publicModels(models) {
+  return models.map(({ id, label, efforts }) => ({ id, label, efforts: efforts || [] }));
+}
+
+function missingMessage() {
+  if (startup.provider === "pi") return "Pi is not available. Install pi, or pass --pi with the executable path.";
+  if (startup.provider === "gateway") return "Set AI_GATEWAY_API_KEY or VERCEL_OIDC_TOKEN, then restart the app.";
+  return "No model API key is set on the server. Export OPENAI_API_KEY, set AI_GATEWAY_API_KEY, or start with --provider pi.";
 }
 
 async function handlePage(body, res) {
@@ -135,19 +162,21 @@ async function handlePage(body, res) {
   }
 
   const config = resolveModelConfig();
-  if (!config) {
+  if (!config || config.ready === false) {
     return sendJson(res, 503, {
-      error: "No model API key is set on the server. Export OPENAI_API_KEY or another supported key, then restart the app.",
-      missingEnv: "OPENAI_API_KEY",
+      error: config?.message || missingMessage(),
+      missingEnv: startup.provider === "gateway" ? "AI_GATEWAY_API_KEY" : "OPENAI_API_KEY",
     });
   }
 
   let gatewayRequest = null;
   if (config.kind === "gateway") {
-    gatewayRequest = parsePageRequest(body);
+    gatewayRequest = parsePageRequest(body, config.models);
     if (gatewayRequest.error) {
       return sendJson(res, gatewayRequest.status || 400, { error: gatewayRequest.error });
     }
+  } else if (config.kind === "pi" && body?.model && !config.models.some((item) => item.id === body.model)) {
+    return sendJson(res, 400, { error: "That model is not available in this browser." });
   }
 
   const length = LENGTHS[body?.length] ? body.length : DEFAULT_LENGTH;
@@ -187,6 +216,17 @@ async function handlePage(body, res) {
         abortController.signal,
       );
       markdown = generated.markdown;
+    } else if (config.kind === "pi") {
+      markdown = await generatePiPage({
+        bin: config.piBin,
+        model,
+        effort,
+        query,
+        trail,
+        length,
+        onDelta: (text) => sendEvent({ type: "delta", text }),
+        signal: abortController.signal,
+      });
     } else {
       markdown = await generateLocalPage(
         { ...config, model, effort },
@@ -215,7 +255,9 @@ async function handlePage(body, res) {
     console.error("model request failed:", message);
     sendEvent({
       type: "error",
-      error: "The model could not generate this page. Check the server key and try again.",
+      error: config.kind === "pi"
+        ? "Pi could not generate this page. Check the model and try again."
+        : "The model could not generate this page. Check the server key and try again.",
     });
   } finally {
     if (!res.writableEnded) res.end();
@@ -403,7 +445,72 @@ function safeJson(raw) {
   }
 }
 
+function catalogModels() {
+  if (startup.models.length) return startup.models;
+  return MODELS.map(({ id, label, efforts, temperature }) => ({ id, label, efforts, temperature }));
+}
+
+function gatewayConfig() {
+  const key = process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN;
+  const models = catalogModels();
+  if (!key) {
+    return {
+      ready: false,
+      kind: "gateway",
+      provider: "vercel-ai-gateway",
+      model: models[0]?.id || DEFAULT_MODEL,
+      models,
+      message: missingMessage(),
+    };
+  }
+  return {
+    ready: true,
+    kind: "gateway",
+    provider: "vercel-ai-gateway",
+    key,
+    model: models[0].id,
+    models,
+  };
+}
+
+function piConfig() {
+  const models = startup.models;
+  if (!models.length) {
+    return {
+      ready: false,
+      kind: "pi",
+      provider: "pi",
+      model: "",
+      models: [],
+      piBin: startup.piBin,
+      message: "Pass at least one model, for example --model openai/gpt-4o-mini:low,medium,high",
+    };
+  }
+  if (!piReady(startup.piBin)) {
+    return {
+      ready: false,
+      kind: "pi",
+      provider: "pi",
+      model: models[0].id,
+      models,
+      piBin: startup.piBin,
+      message: missingMessage(),
+    };
+  }
+  return {
+    ready: true,
+    kind: "pi",
+    provider: "pi",
+    model: models[0].id,
+    models,
+    piBin: startup.piBin,
+  };
+}
+
 function resolveModelConfig() {
+  if (startup.provider === "pi") return piConfig();
+  if (startup.provider === "gateway") return gatewayConfig();
+
   const explicitProvider = (process.env.LLM_PROVIDER || "").trim().toLowerCase();
   const explicitModel = (process.env.LLM_MODEL || "").trim();
   const explicitBase = (process.env.LLM_BASE_URL || "").trim();
@@ -511,7 +618,12 @@ function resolveModelConfig() {
 }
 
 function withKey(candidate) {
-  return { ...candidate, key: process.env[candidate.env] };
+  const config = { ...candidate, key: process.env[candidate.env], ready: true };
+  if (startup.models.length) {
+    config.models = startup.models;
+    config.model = startup.models[0].id;
+  }
+  return config;
 }
 
 function kindFor(provider) {
