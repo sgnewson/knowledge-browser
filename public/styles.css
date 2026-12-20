@@ -892,25 +892,27 @@ main {
     width: min(24rem, 92vw);
     height: 100dvh;
     max-height: none;
+    pointer-events: none;
     transition: transform 180ms ease;
   }
 
   .history-bar {
     left: 0;
     border-right: 1px solid var(--line);
-    transform: translateX(-105%);
+    transform: translate3d(-105%, 0, 0);
   }
 
   .side-tools {
     right: 0;
     left: auto;
     border-left: 1px solid var(--line);
-    transform: translateX(105%);
+    transform: translate3d(105%, 0, 0);
   }
 
   body.show-history .history-bar,
   body.show-tools .side-tools {
-    transform: none;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
   }
 
   .drawer-backdrop {

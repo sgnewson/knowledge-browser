@@ -1110,17 +1110,23 @@
     });
 
     let lastY = window.scrollY;
+    const showMobileBar = () => document.body.classList.remove("hide-mobile-bar");
     window.addEventListener("scroll", () => {
       if (!narrowQuery.matches || document.body.classList.contains("show-history") || document.body.classList.contains("show-tools")) {
-        document.body.classList.remove("hide-mobile-bar");
+        showMobileBar();
         lastY = window.scrollY;
         return;
       }
       const y = window.scrollY;
       const delta = y - lastY;
-      if (y < 24 || delta < -8) document.body.classList.remove("hide-mobile-bar");
-      else if (delta > 8) document.body.classList.add("hide-mobile-bar");
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight > 80;
+      if (!scrollable || y < 48 || delta < -8) showMobileBar();
+      else if (delta > 12) document.body.classList.add("hide-mobile-bar");
       lastY = y;
+    }, { passive: true });
+    window.addEventListener("touchstart", (event) => {
+      if (!narrowQuery.matches) return;
+      if ((event.touches[0]?.clientY || 0) < 32) showMobileBar();
     }, { passive: true });
   }
 
