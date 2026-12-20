@@ -1,6 +1,9 @@
 import { gatewayStatus } from "../lib/gateway.js";
 
-export default function handler(_req, res) {
-  res.setHeader("Cache-Control", "no-store");
-  res.status(200).json(gatewayStatus());
+export function GET() {
+  return Response.json(gatewayStatus(), {
+    headers: {
+      "Cache-Control": "no-store",
+    },
+  });
 }

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#16130f" media="(prefers-color-scheme: dark)" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>Knowledge Browser</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
@@ -22,45 +22,45 @@
       </aside>
       <div id="history-resize" class="history-resize" role="separator" aria-orientation="vertical" aria-label="Resize history"></div>
 
-      <div class="center">
-      <div class="mobile-bar">
-        <button type="button" id="open-history" class="mobile-tab" aria-expanded="false" aria-controls="history-panel">History</button>
-        <button type="button" id="open-tools" class="mobile-tab" aria-expanded="false" aria-controls="tools-panel">Length</button>
-      </div>
-      <main id="main">
-        <section id="home" class="home">
-          <h1>Knowledge Browser</h1>
-          <form id="home-search" class="home-search" role="search">
-            <label class="sr-only" for="home-search-input">Search a topic</label>
-            <input
-              id="home-search-input"
-              name="q"
-              type="search"
-              enterkeyhint="search"
-              autocomplete="off"
-              autocorrect="off"
-              spellcheck="false"
-              placeholder="Search a topic"
-            />
-            <button type="submit" class="search-btn">Go</button>
-          </form>
-          <div class="home-notes">
-            <p>Search a term, follow the links, or select any phrase and open it as a new page. Each link keeps the titles you came from, so the next page stays in context.</p>
-          </div>
-          <p id="status-note" class="status-note" hidden></p>
-        </section>
+      <div class="center" tabindex="-1">
+        <div class="mobile-bar">
+          <button type="button" id="open-history" class="mobile-tab" aria-expanded="false" aria-controls="history-panel">History</button>
+          <button type="button" id="open-tools" class="mobile-tab" aria-expanded="false" aria-controls="tools-panel">Page</button>
+        </div>
+        <main id="main">
+          <section id="home" class="home">
+            <h1>Knowledge Browser</h1>
+            <form id="home-search" class="home-search" role="search">
+              <label class="sr-only" for="home-search-input">Search a topic</label>
+              <input
+                id="home-search-input"
+                name="q"
+                type="search"
+                enterkeyhint="search"
+                autocomplete="off"
+                autocorrect="off"
+                spellcheck="false"
+                placeholder="Search a topic"
+              />
+              <button type="submit" class="search-btn">Go</button>
+            </form>
+            <div class="home-notes">
+              <p>Search a term, follow the links, or select any phrase and open it as a new page. Each link keeps the titles you came from, so the next page stays in context.</p>
+            </div>
+            <p id="status-note" class="status-note" hidden></p>
+          </section>
 
-        <article id="page" class="page" hidden>
-          <div id="page-body" class="page-body"></div>
-          <div id="page-status" class="page-status" hidden></div>
-        </article>
-      </main>
+          <article id="page" class="page" hidden>
+            <div id="page-body" class="page-body"></div>
+            <div id="page-status" class="page-status" hidden></div>
+          </article>
+        </main>
       </div>
 
       <aside id="tools-panel" class="side side-tools">
         <div class="side-head drawer-only">
-          <h2>Length</h2>
-          <button type="button" class="drawer-close" aria-label="Close length settings">×</button>
+          <h2>Page</h2>
+          <button type="button" class="drawer-close" aria-label="Close page settings">×</button>
         </div>
         <form id="search-form" class="search new-history" role="search">
           <label class="sr-only" for="search-input">Search a topic</label>
@@ -76,12 +76,14 @@
           />
           <button type="submit" class="search-btn">Go</button>
         </form>
-        <h2 class="tools-heading">Length</h2>
         <div class="controls">
-          <div class="segment" role="radiogroup" aria-label="Article length">
-            <button type="button" class="segment-btn" data-length="short" aria-label="Short" aria-pressed="false">S</button>
-            <button type="button" class="segment-btn" data-length="medium" aria-label="Medium" aria-pressed="true">M</button>
-            <button type="button" class="segment-btn" data-length="long" aria-label="Long" aria-pressed="false">L</button>
+          <div class="picker">
+            <span id="length-label">Length</span>
+            <div class="segment" role="group" aria-labelledby="length-label">
+              <button type="button" class="segment-btn" data-length="short" aria-label="Short" aria-pressed="false">S</button>
+              <button type="button" class="segment-btn" data-length="medium" aria-label="Medium" aria-pressed="true">M</button>
+              <button type="button" class="segment-btn" data-length="long" aria-label="Long" aria-pressed="false">L</button>
+            </div>
           </div>
           <label class="picker">
             <span>Model</span>
@@ -101,9 +103,9 @@
 
     <button type="button" id="drawer-backdrop" class="drawer-backdrop" hidden aria-label="Close panel"></button>
 
-    <dialog id="help-overlay" class="help-overlay">
+    <dialog id="help-overlay" class="help-overlay" aria-labelledby="help-title">
       <div class="help-card">
-        <h2>Shortcuts</h2>
+        <h2 id="help-title">Shortcuts</h2>
         <dl>
           <dt><kbd>?</kbd></dt><dd>Show this</dd>
           <dt><kbd>/</kbd></dt><dd>Search</dd>

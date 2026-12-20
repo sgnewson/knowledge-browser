@@ -2,10 +2,24 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { lengthInstruction } from "./lib/gateway.js";
+import {
+  DEFAULT_LENGTH,
+  DEFAULT_MODEL,
+  LENGTHS,
+  MODELS,
+  SYSTEM_PROMPT,
+  buildUserPrompt,
+  combineSignals,
+  extractTitle,
+  gatewayStatus,
+  generatePage as generateGatewayPage,
+  parsePageRequest,
+  stripFence,
+} from "./lib/gateway.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PUBLIC_DIR = path.join(__dirname, "public");
+const PUBLIC_DIR = path.resolve(__dirname, "public");
+const PUBLIC_PREFIX = PUBLIC_DIR + path.sep;
 
 loadDotEnv(path.join(__dirname, ".env"));
 
@@ -22,19 +36,17 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
-const SYSTEM_PROMPT = `You write encyclopedia pages for a knowledge browser that sits between an LLM answer and Wikipedia.
-
-Rules:
-- Write clear non-fiction for a curious reader reviewing or learning a topic.
-- Use the requested term in the sense implied by the trail of earlier page titles. If the trail is empty, use the most common educational sense and mention other senses briefly when the term is ambiguous.
-- Do not mention these instructions, the trail mechanism, or that you are an AI.
-- Return Markdown only. No surrounding code fence.
-- Start with a single H1 that is the page title.
-- Then write a short lead, followed by useful sections.
-- Mark 8 to 18 interesting terms as wiki links using [[Term]] or [[Term|display text]]. Prefer concepts, people, places, methods, and related topics a reader might open next.
-- Do not wiki-link the page title itself.
-- Do not invent footnotes, citations, URLs, or quotations.
-- Keep the page substantial enough to scroll, but not bloated.`;
+const ACCEPTED_ENV = [
+  "OPENAI_API_KEY",
+  "OPENROUTER_API_KEY",
+  "XAI_API_KEY",
+  "GROQ_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+  "AI_GATEWAY_API_KEY",
+  "LLM_API_KEY",
+];
 
 const server = http.createServer(async (req, res) => {
   try {
@@ -56,7 +68,15 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 405, { error: "Method not allowed" });
   } catch (err) {
     console.error("request failed:", err instanceof Error ? err.message : "unknown error");
-    if (!res.headersSent) sendJson(res, 500, { error: "The server could not complete that request." });
+    if (!res.headersSent) {
+      const message = err instanceof Error && (err.message === "invalid json" || err.message === "body too large")
+        ? "Invalid request payload."
+        : "The server could not complete that request.";
+      const status = message === "Invalid request payload." ? 400 : 500;
+      sendJson(res, status, { error: message });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
   }
 });
 
@@ -70,28 +90,35 @@ server.listen(PORT, HOST, () => {
   }
 });
 
+function catalogLengths() {
+  return Object.entries(LENGTHS).map(([id, item]) => ({ id, label: item.label }));
+}
+
 function publicStatus() {
   const config = resolveModelConfig();
   if (!config) {
     return {
       ready: false,
       missingEnv: "OPENAI_API_KEY",
-      acceptedEnv: [
-        "OPENAI_API_KEY",
-        "OPENROUTER_API_KEY",
-        "XAI_API_KEY",
-        "GROQ_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_API_KEY",
-        "LLM_API_KEY",
-      ],
+      acceptedEnv: ACCEPTED_ENV,
+      message: "No model API key is set on the server. Export OPENAI_API_KEY or another supported key, then restart the app.",
+      lengths: catalogLengths(),
+      models: MODELS.map(({ id, label, efforts }) => ({ id, label, efforts })),
+      defaultModel: DEFAULT_MODEL,
+      defaultLength: DEFAULT_LENGTH,
     };
+  }
+  if (config.kind === "gateway") {
+    return gatewayStatus();
   }
   return {
     ready: true,
     provider: config.provider,
     model: config.model,
+    lengths: catalogLengths(),
+    models: config.models,
+    defaultModel: config.model,
+    defaultLength: DEFAULT_LENGTH,
   };
 }
 
@@ -103,6 +130,9 @@ async function handlePage(body, res) {
 
   if (!query) return sendJson(res, 400, { error: "A search term is required." });
   if (query.length > 400) return sendJson(res, 400, { error: "That term is too long." });
+  if (body?.length && !LENGTHS[body.length]) {
+    return sendJson(res, 400, { error: "Choose a short, medium, or long page." });
+  }
 
   const config = resolveModelConfig();
   if (!config) {
@@ -112,60 +142,155 @@ async function handlePage(body, res) {
     });
   }
 
+  let gatewayRequest = null;
+  if (config.kind === "gateway") {
+    gatewayRequest = parsePageRequest(body);
+    if (gatewayRequest.error) {
+      return sendJson(res, gatewayRequest.status || 400, { error: gatewayRequest.error });
+    }
+  }
+
+  const length = LENGTHS[body?.length] ? body.length : DEFAULT_LENGTH;
+  const matchedModel = config.models.find((item) => item.id === body?.model) || config.models[0];
+  const model = gatewayRequest ? gatewayRequest.model : matchedModel.id;
+  const requestedEffort = typeof body?.effort === "string" ? body.effort : "";
+  const effort = gatewayRequest
+    ? gatewayRequest.effort
+    : matchedModel.efforts.includes(requestedEffort)
+      ? requestedEffort
+      : "";
+
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    "X-Accel-Buffering": "no",
+    Connection: "keep-alive",
+  });
+
+  const abortController = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abortController.abort();
+  });
+
+  const sendEvent = (payload) => {
+    if (res.writableEnded || res.destroyed) return;
+    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
   try {
-    const length = typeof body?.length === "string" ? body.length : "medium";
-    const markdown = await generatePage(config, query, trail, length);
+    let markdown = "";
+    if (config.kind === "gateway") {
+      const generated = await generateGatewayPage(
+        config.key,
+        gatewayRequest,
+        (text) => sendEvent({ type: "delta", text }),
+        abortController.signal,
+      );
+      markdown = generated.markdown;
+    } else {
+      markdown = await generateLocalPage(
+        { ...config, model, effort },
+        query,
+        trail,
+        length,
+        (text) => sendEvent({ type: "delta", text }),
+        abortController.signal,
+      );
+    }
+
     const title = extractTitle(markdown) || query;
-    sendJson(res, 200, { title, markdown, query, trail });
+    sendEvent({
+      type: "done",
+      title,
+      markdown,
+      query,
+      trail,
+      length,
+      model,
+      effort,
+    });
   } catch (err) {
+    if (abortController.signal.aborted) return;
     const message = err instanceof Error ? err.message : "The model request failed.";
     console.error("model request failed:", message);
-    sendJson(res, 502, { error: "The model could not generate this page. Check the server key and try again." });
+    sendEvent({
+      type: "error",
+      error: "The model could not generate this page. Check the server key and try again.",
+    });
+  } finally {
+    if (!res.writableEnded) res.end();
   }
 }
 
-async function generatePage(config, query, trail, length) {
-  const trailText = trail.length ? trail.map((title, i) => `${i + 1}. ${title}`).join("\n") : "(none — this is a new search)";
-  const userPrompt = `Write a knowledge-browser page.
+async function generateLocalPage(config, query, trail, length, onDelta, signal) {
+  const lengthInfo = LENGTHS[length] || LENGTHS[DEFAULT_LENGTH];
+  const userPrompt = buildUserPrompt(query, trail, length);
+  const combinedSignal = combineSignals(lengthInfo.timeoutMs, signal);
 
-Term: ${query}
-
-Trail of page titles the reader came from, oldest first:
-${trailText}
-
-Keep the term in the sense implied by that trail.
-
-${lengthInstruction(length)}`;
-
-  if (config.kind === "anthropic") return generateAnthropic(config, userPrompt);
-  if (config.kind === "gemini") return generateGemini(config, userPrompt);
-  return generateOpenAICompatible(config, userPrompt);
+  if (config.kind === "anthropic") {
+    return generateAnthropic(config, userPrompt, lengthInfo.maxTokens, onDelta, combinedSignal);
+  }
+  if (config.kind === "gemini") {
+    return generateGemini(config, userPrompt, lengthInfo.maxTokens, onDelta, combinedSignal);
+  }
+  return generateOpenAICompatible(config, userPrompt, lengthInfo.maxTokens, onDelta, combinedSignal);
 }
 
-async function generateOpenAICompatible(config, userPrompt) {
-  const response = await fetchWithTimeout(`${trimSlash(config.baseUrl)}/chat/completions`, {
+async function generateOpenAICompatible(config, userPrompt, maxTokens, onDelta, signal) {
+  const payload = {
+    model: config.model,
+    max_tokens: maxTokens,
+    temperature: 0.4,
+    stream: true,
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: userPrompt },
+    ],
+  };
+  if (config.effort) payload.reasoning_effort = config.effort;
+
+  const response = await fetch(`${trimSlash(config.baseUrl)}/chat/completions`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${config.key}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      model: config.model,
-      temperature: 0.4,
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userPrompt },
-      ],
-    }),
+    body: JSON.stringify(payload),
+    signal,
   });
-  const data = await readModelJson(response);
-  const text = data?.choices?.[0]?.message?.content;
-  if (!text || typeof text !== "string") throw new Error("empty model response");
+
+  if (!response.ok) {
+    await response.text().catch(() => "");
+    throw new Error(`provider status ${response.status}`);
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  if (contentType.includes("application/json")) {
+    const data = await response.json();
+    const text = data?.choices?.[0]?.message?.content;
+    if (!text || typeof text !== "string") throw new Error("empty model response");
+    const cleaned = stripFence(text);
+    if (onDelta) onDelta(cleaned);
+    return cleaned;
+  }
+
+  let text = "";
+  await readSseLines(response, (data) => {
+    if (data === "[DONE]") return;
+    const chunk = safeJson(data);
+    const piece = chunk?.choices?.[0]?.delta?.content;
+    if (typeof piece === "string" && piece) {
+      text += piece;
+      if (onDelta) onDelta(piece);
+    }
+  });
+
+  if (!text) throw new Error("empty model response");
   return stripFence(text);
 }
 
-async function generateAnthropic(config, userPrompt) {
-  const response = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
+async function generateAnthropic(config, userPrompt, maxTokens, onDelta, signal) {
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
       "x-api-key": config.key,
@@ -174,23 +299,36 @@ async function generateAnthropic(config, userPrompt) {
     },
     body: JSON.stringify({
       model: config.model,
-      max_tokens: 2200,
+      max_tokens: maxTokens,
       temperature: 0.4,
+      stream: true,
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: userPrompt }],
     }),
+    signal,
   });
-  const data = await readModelJson(response);
-  const text = Array.isArray(data?.content)
-    ? data.content.filter((part) => part?.type === "text").map((part) => part.text).join("\n")
-    : "";
+
+  if (!response.ok) {
+    await response.text().catch(() => "");
+    throw new Error(`provider status ${response.status}`);
+  }
+
+  let text = "";
+  await readSseLines(response, (data) => {
+    const event = safeJson(data);
+    if (event?.type === "content_block_delta" && event?.delta?.type === "text_delta" && typeof event.delta.text === "string") {
+      text += event.delta.text;
+      if (onDelta) onDelta(event.delta.text);
+    }
+  });
+
   if (!text) throw new Error("empty model response");
   return stripFence(text);
 }
 
-async function generateGemini(config, userPrompt) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:generateContent`;
-  const response = await fetchWithTimeout(url, {
+async function generateGemini(config, userPrompt, maxTokens, onDelta, signal) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:streamGenerateContent?alt=sse`;
+  const response = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -199,13 +337,70 @@ async function generateGemini(config, userPrompt) {
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-      generationConfig: { temperature: 0.4 },
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: maxTokens,
+      },
     }),
+    signal,
   });
-  const data = await readModelJson(response);
-  const text = data?.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("") || "";
+
+  if (!response.ok) {
+    await response.text().catch(() => "");
+    throw new Error(`provider status ${response.status}`);
+  }
+
+  let text = "";
+  await readSseLines(response, (data) => {
+    const chunk = safeJson(data);
+    const parts = chunk?.candidates?.[0]?.content?.parts;
+    if (!Array.isArray(parts)) return;
+    const piece = parts.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
+    if (piece) {
+      text += piece;
+      if (onDelta) onDelta(piece);
+    }
+  });
+
   if (!text) throw new Error("empty model response");
   return stripFence(text);
+}
+
+async function readSseLines(response, onData) {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("empty model response");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) return;
+    const payload = trimmed.slice(5).trim();
+    if (payload) onData(payload);
+  };
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || "";
+      for (const line of lines) handleLine(line);
+    }
+    buffer += decoder.decode();
+    if (buffer) {
+      for (const line of buffer.split(/\r?\n/)) handleLine(line);
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+}
+
+function safeJson(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }
 
 function resolveModelConfig() {
@@ -213,15 +408,94 @@ function resolveModelConfig() {
   const explicitModel = (process.env.LLM_MODEL || "").trim();
   const explicitBase = (process.env.LLM_BASE_URL || "").trim();
 
+  const openRouterCatalog = MODELS.map(({ id, label, efforts }) => ({ id, label, efforts }));
+  if (explicitModel && !openRouterCatalog.some((item) => item.id === explicitModel)) {
+    openRouterCatalog.unshift({ id: explicitModel, label: explicitModel, efforts: [] });
+  }
+
+  const singleModel = (id) => [{ id, label: id, efforts: [] }];
+
   const candidates = [
-    { env: "LLM_API_KEY", provider: explicitProvider || "openai-compatible", kind: kindFor(explicitProvider || "openai-compatible"), baseUrl: explicitBase || "https://api.openai.com/v1", model: explicitModel || "gpt-4o-mini" },
-    { env: "OPENAI_API_KEY", provider: "openai", kind: "openai", baseUrl: explicitBase || "https://api.openai.com/v1", model: explicitModel || "gpt-4o-mini" },
-    { env: "OPENROUTER_API_KEY", provider: "openrouter", kind: "openai", baseUrl: explicitBase || "https://openrouter.ai/api/v1", model: explicitModel || "openai/gpt-4o-mini" },
-    { env: "XAI_API_KEY", provider: "xai", kind: "openai", baseUrl: explicitBase || "https://api.x.ai/v1", model: explicitModel || "grok-3-mini" },
-    { env: "GROQ_API_KEY", provider: "groq", kind: "openai", baseUrl: explicitBase || "https://api.groq.com/openai/v1", model: explicitModel || "llama-3.3-70b-versatile" },
-    { env: "ANTHROPIC_API_KEY", provider: "anthropic", kind: "anthropic", baseUrl: "", model: explicitModel || "claude-3-5-haiku-latest" },
-    { env: "GEMINI_API_KEY", provider: "gemini", kind: "gemini", baseUrl: "", model: explicitModel || "gemini-2.5-flash" },
-    { env: "GOOGLE_API_KEY", provider: "gemini", kind: "gemini", baseUrl: "", model: explicitModel || "gemini-2.5-flash" },
+    {
+      env: "LLM_API_KEY",
+      provider: explicitProvider || "openai-compatible",
+      kind: kindFor(explicitProvider || "openai-compatible"),
+      baseUrl: explicitBase || "https://api.openai.com/v1",
+      model: explicitModel || "gpt-4o-mini",
+      models: singleModel(explicitModel || "gpt-4o-mini"),
+    },
+    {
+      env: "OPENAI_API_KEY",
+      provider: "openai",
+      kind: "openai",
+      baseUrl: explicitBase || "https://api.openai.com/v1",
+      model: explicitModel || "gpt-4o-mini",
+      models: singleModel(explicitModel || "gpt-4o-mini"),
+    },
+    {
+      env: "OPENROUTER_API_KEY",
+      provider: "openrouter",
+      kind: "openai",
+      baseUrl: explicitBase || "https://openrouter.ai/api/v1",
+      model: explicitModel || "openai/gpt-4o-mini",
+      models: openRouterCatalog,
+    },
+    {
+      env: "XAI_API_KEY",
+      provider: "xai",
+      kind: "openai",
+      baseUrl: explicitBase || "https://api.x.ai/v1",
+      model: explicitModel || "grok-3-mini",
+      models: singleModel(explicitModel || "grok-3-mini"),
+    },
+    {
+      env: "GROQ_API_KEY",
+      provider: "groq",
+      kind: "openai",
+      baseUrl: explicitBase || "https://api.groq.com/openai/v1",
+      model: explicitModel || "llama-3.3-70b-versatile",
+      models: singleModel(explicitModel || "llama-3.3-70b-versatile"),
+    },
+    {
+      env: "ANTHROPIC_API_KEY",
+      provider: "anthropic",
+      kind: "anthropic",
+      baseUrl: "",
+      model: explicitModel || "claude-3-5-haiku-latest",
+      models: singleModel(explicitModel || "claude-3-5-haiku-latest"),
+    },
+    {
+      env: "GEMINI_API_KEY",
+      provider: "gemini",
+      kind: "gemini",
+      baseUrl: "",
+      model: explicitModel || "gemini-2.5-flash",
+      models: singleModel(explicitModel || "gemini-2.5-flash"),
+    },
+    {
+      env: "GOOGLE_API_KEY",
+      provider: "gemini",
+      kind: "gemini",
+      baseUrl: "",
+      model: explicitModel || "gemini-2.5-flash",
+      models: singleModel(explicitModel || "gemini-2.5-flash"),
+    },
+    {
+      env: "AI_GATEWAY_API_KEY",
+      provider: "vercel-ai-gateway",
+      kind: "gateway",
+      baseUrl: "",
+      model: explicitModel || DEFAULT_MODEL,
+      models: MODELS.map(({ id, label, efforts }) => ({ id, label, efforts })),
+    },
+    {
+      env: "VERCEL_OIDC_TOKEN",
+      provider: "vercel-ai-gateway",
+      kind: "gateway",
+      baseUrl: "",
+      model: explicitModel || DEFAULT_MODEL,
+      models: MODELS.map(({ id, label, efforts }) => ({ id, label, efforts })),
+    },
   ];
 
   if (explicitProvider) {
@@ -243,62 +517,61 @@ function withKey(candidate) {
 function kindFor(provider) {
   if (provider === "anthropic") return "anthropic";
   if (provider === "gemini") return "gemini";
+  if (provider === "vercel-ai-gateway") return "gateway";
   return "openai";
 }
 
-function extractTitle(markdown) {
-  const match = markdown.match(/^#\s+(.+)$/m);
-  return match ? match[1].replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, term, display) => display || term).trim() : "";
-}
-
-function stripFence(text) {
-  const trimmed = text.trim();
-  const fenced = trimmed.match(/^```(?:markdown|md)?\s*([\s\S]*?)```$/i);
-  return (fenced ? fenced[1] : trimmed).trim();
-}
-
-async function readModelJson(response) {
-  const raw = await response.text();
-  if (!response.ok) {
-    throw new Error(`provider status ${response.status}`);
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw new Error("provider returned non-json");
-  }
-}
-
-async function fetchWithTimeout(url, options, ms = 60000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 function serveStatic(pathname, headOnly, res) {
-  const safePath = pathname === "/" ? "/index.html" : pathname;
-  const filePath = path.normalize(path.join(PUBLIC_DIR, safePath));
-  if (!filePath.startsWith(PUBLIC_DIR)) {
-    res.writeHead(403);
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad request");
+    return;
+  }
+  if (decoded.includes("\0")) {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    res.end("Bad request");
+    return;
+  }
+
+  const relativePath = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
+  const filePath = path.resolve(PUBLIC_DIR, relativePath);
+  if (!filePath.startsWith(PUBLIC_PREFIX)) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" });
     res.end("Forbidden");
     return;
   }
-  fs.readFile(filePath, (err, data) => {
-    if (err) {
+
+  fs.stat(filePath, (statErr, stats) => {
+    if (statErr || !stats.isFile()) {
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("Not found");
       return;
     }
-    const ext = path.extname(filePath);
-    res.writeHead(200, {
-      "Content-Type": MIME[ext] || "application/octet-stream",
-      "Cache-Control": "no-store",
+    if (headOnly) {
+      const ext = path.extname(filePath);
+      res.writeHead(200, {
+        "Content-Type": MIME[ext] || "application/octet-stream",
+        "Cache-Control": "no-store",
+      });
+      res.end();
+      return;
+    }
+    fs.readFile(filePath, (readErr, data) => {
+      if (readErr) {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Not found");
+        return;
+      }
+      const ext = path.extname(filePath);
+      res.writeHead(200, {
+        "Content-Type": MIME[ext] || "application/octet-stream",
+        "Cache-Control": "no-store",
+      });
+      res.end(data);
     });
-    res.end(headOnly ? undefined : data);
   });
 }
 

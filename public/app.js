@@ -13,12 +13,15 @@
     { id: "amazon/ergo-1.0", label: "Ergo 1.0", efforts: ["low", "medium", "high", "xhigh", "max"] },
   ];
 
+  const centerEl = document.querySelector(".center");
   const homeEl = document.getElementById("home");
   const pageEl = document.getElementById("page");
   const pageBody = document.getElementById("page-body");
   const pageStatus = document.getElementById("page-status");
   const searchForm = document.getElementById("search-form");
   const searchInput = document.getElementById("search-input");
+  const homeSearch = document.getElementById("home-search");
+  const homeSearchInput = document.getElementById("home-search-input");
   const treeEl = document.getElementById("tree");
   const statusNote = document.getElementById("status-note");
   const chip = document.getElementById("selection-chip");
@@ -28,33 +31,43 @@
   const regenBtn = document.getElementById("regen-btn");
   const sessionBtn = document.getElementById("session-id");
   const newSessionBtn = document.getElementById("new-session");
+  const helpOverlay = document.getElementById("help-overlay");
+  const drawerBackdrop = document.getElementById("drawer-backdrop");
+  const openHistoryBtn = document.getElementById("open-history");
+  const openToolsBtn = document.getElementById("open-tools");
   const lengthButtons = [...document.querySelectorAll("[data-length]")];
+
+  const desktopQuery = window.matchMedia("(min-width: 861px)");
+  const narrowQuery = window.matchMedia("(max-width: 860px)");
 
   const nodes = [];
   let columnOrder = [];
   const cache = new Map();
+  const inFlight = new Map();
   const sessionId = readSessionId();
   let models = FALLBACK_MODELS;
   let currentId = null;
-  let homeReturnId = null;
   let saveTimer = 0;
+  let graphFrame = 0;
+  let currentEdges = [];
   let selectedTerm = "";
-  let restoring = false;
   let syncingControls = false;
   let requestSeq = 0;
 
   const settings = loadSettings();
-  fillModelSelect();
+  fillModelSelect(true);
   syncControls();
 
   restoreSession();
-  fillModelSelect();
+  fillModelSelect(true);
   writeHistory("replace");
   sessionBtn.textContent = sessionId;
   sessionBtn.addEventListener("click", copySessionLink);
   bindHistoryResize();
   bindMobileDrawers();
+
   newSessionBtn.addEventListener("click", () => {
+    abortAllRequests();
     const next = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const url = new URL(location.href);
     url.searchParams.set("s", next);
@@ -65,28 +78,32 @@
     event.preventDefault();
     const query = searchInput.value.trim();
     if (!query) return;
+    setDrawer(null);
     openPage(query, [], null);
+    focusArticlePane();
   });
 
-  const homeSearch = document.getElementById("home-search");
-  const homeSearchInput = document.getElementById("home-search-input");
   homeSearch?.addEventListener("submit", (event) => {
     event.preventDefault();
     const query = homeSearchInput.value.trim();
     if (!query) return;
     searchInput.value = query;
     openPage(query, [], null);
+    focusArticlePane();
   });
 
   window.addEventListener("popstate", (event) => {
     if (!event.state || event.state.sessionId !== sessionId) return;
     showNode(event.state.currentId || null);
     saveSession();
+    focusArticlePane();
   });
 
-  const helpOverlay = document.getElementById("help-overlay");
   helpOverlay?.addEventListener("click", (event) => {
-    if (event.target === helpOverlay) helpOverlay.close();
+    if (event.target === helpOverlay) {
+      helpOverlay.close();
+      focusArticlePane();
+    }
   });
 
   function setLength(length) {
@@ -97,29 +114,57 @@
     applySettingsToCurrent(false);
   }
 
+  function focusArticlePane() {
+    if (!desktopQuery.matches || !centerEl || !currentPage()) return;
+    centerEl.focus({ preventScroll: true });
+  }
+
   function focusSearch() {
     const input = homeEl.hidden ? searchInput : homeSearchInput;
     if (!input) return;
-    if (input === searchInput && window.matchMedia("(max-width: 860px)").matches) {
-      document.body.classList.add("show-tools");
-      document.body.classList.remove("show-history");
-      document.getElementById("open-tools")?.setAttribute("aria-expanded", "true");
-      document.getElementById("open-history")?.setAttribute("aria-expanded", "false");
+    if (input === searchInput && narrowQuery.matches) {
+      setDrawer("tools");
     }
     input.focus();
     input.select();
   }
 
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      if (helpOverlay?.open) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        helpOverlay.close();
+        focusArticlePane();
+        return;
+      }
+      const field = document.activeElement;
+      const tag = field?.tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || field?.isContentEditable;
+      const drawerOpen = document.body.classList.contains("show-history") || document.body.classList.contains("show-tools");
+      if (typing || drawerOpen) {
+        event.preventDefault();
+        if (typing && typeof field.blur === "function") field.blur();
+        if (drawerOpen) setDrawer(null);
+        focusArticlePane();
+      }
+      return;
+    }
+
     if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+    if (event.key === "?" && helpOverlay?.open) {
+      event.preventDefault();
+      helpOverlay.close();
+      focusArticlePane();
+      return;
+    }
+
     const field = document.activeElement;
     const tag = field?.tagName;
     const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || field?.isContentEditable;
-    if (event.key === "Escape" && helpOverlay?.open) {
-      helpOverlay.close();
-      return;
-    }
     if (typing || helpOverlay?.open) return;
+
     if (event.key === "?") {
       event.preventDefault();
       helpOverlay?.showModal();
@@ -133,17 +178,30 @@
     if (event.key === "1" || event.key === "2" || event.key === "3") {
       event.preventDefault();
       setLength(["short", "medium", "long"][Number(event.key) - 1]);
+      focusArticlePane();
       return;
     }
-    if (!"hjkl".includes(event.key)) return;
-    const next = graphNeighbor(event.key);
-    if (!next) return;
-    event.preventDefault();
-    moveTo(next, "push");
+    if ("hjkl".includes(event.key)) {
+      const next = graphNeighbor(event.key);
+      if (!next) return;
+      event.preventDefault();
+      moveTo(next, "push");
+      focusArticlePane();
+      return;
+    }
+    if (
+      document.activeElement === document.body &&
+      ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)
+    ) {
+      focusArticlePane();
+    }
   });
 
   lengthButtons.forEach((button) => {
-    button.addEventListener("click", () => setLength(button.dataset.length));
+    button.addEventListener("click", () => {
+      setLength(button.dataset.length);
+      focusArticlePane();
+    });
   });
 
   modelSelect.addEventListener("change", () => {
@@ -167,6 +225,7 @@
 
   regenBtn.addEventListener("click", () => {
     applySettingsToCurrent(true);
+    focusArticlePane();
   });
 
   pageBody.addEventListener("click", (event) => {
@@ -176,36 +235,60 @@
     const term = (link.getAttribute("data-term") || link.textContent || "").trim();
     if (!term) return;
     openFromCurrent(term);
+    focusArticlePane();
   });
+
+  const onPageScroll = () => {
+    snapshotScroll();
+    hideChip();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveSession, 250);
+  };
 
   document.addEventListener("selectionchange", queueSelectionChip);
   document.addEventListener("mouseup", queueSelectionChip);
   document.addEventListener("keyup", queueSelectionChip);
   document.addEventListener("touchend", () => setTimeout(queueSelectionChip, 0));
-  window.addEventListener("scroll", () => {
-    snapshotScroll();
+  window.addEventListener("scroll", onPageScroll, { passive: true });
+  centerEl?.addEventListener("scroll", onPageScroll, { passive: true });
+  window.addEventListener("resize", () => {
     hideChip();
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveSession, 250);
-  }, { passive: true });
+    scheduleGraphLines(false);
+  });
+
+  if (typeof ResizeObserver === "function" && treeEl) {
+    new ResizeObserver(() => scheduleGraphLines(false)).observe(treeEl);
+  }
+  document.fonts?.ready?.then(() => scheduleGraphLines(false));
 
   chipOpen.addEventListener("click", () => {
     const term = selectedTerm;
     hideChip();
     window.getSelection()?.removeAllRanges();
-    if (term) openFromCurrent(term);
+    if (term) {
+      openFromCurrent(term);
+      focusArticlePane();
+    }
   });
 
   loadStatus();
   render();
+  if (document.activeElement === document.body) focusArticlePane();
 
   function loadSettings() {
     const stored = readStored();
-    const model = FALLBACK_MODELS.find((item) => item.id === stored.model) || FALLBACK_MODELS[0];
+    const modelId = typeof stored.model === "string" && stored.model.trim()
+      ? stored.model.trim()
+      : FALLBACK_MODELS[0].id;
+    const known = FALLBACK_MODELS.find((item) => item.id === modelId);
+    let effort = typeof stored.effort === "string" ? stored.effort : "";
+    if (known && !known.efforts.includes(effort)) {
+      effort = preferredEffort(known);
+    }
     return {
       length: ["short", "medium", "long"].includes(stored.length) ? stored.length : "medium",
-      model: model.id,
-      effort: model.efforts.includes(stored.effort) ? stored.effort : preferredEffort(model),
+      model: modelId,
+      effort,
     };
   }
 
@@ -218,21 +301,30 @@
   }
 
   function saveSettings() {
-    sessionStorage.setItem("kb-settings", JSON.stringify(settings));
+    try {
+      sessionStorage.setItem("kb-settings", JSON.stringify(settings));
+    } catch {
+      // Storage unavailable.
+    }
   }
 
   function currentModel() {
-    return models.find((item) => item.id === settings.model) || models[0];
+    return (
+      models.find((item) => item.id === settings.model) ||
+      FALLBACK_MODELS.find((item) => item.id === settings.model) ||
+      models[0] ||
+      FALLBACK_MODELS[0]
+    );
   }
 
   function preferredEffort(model) {
-    if (!model.efforts.length) return "";
+    if (!model?.efforts?.length) return "";
     if (model.efforts.includes("low")) return "low";
     if (model.efforts.includes("medium")) return "medium";
     return model.efforts[0];
   }
 
-  function fillModelSelect() {
+  function fillModelSelect(allowCustom = false) {
     const selected = settings.model;
     modelSelect.replaceChildren();
     models.forEach((model) => {
@@ -241,7 +333,16 @@
       option.textContent = model.label;
       modelSelect.append(option);
     });
-    if (!models.some((item) => item.id === selected)) settings.model = models[0].id;
+    if (!models.some((item) => item.id === selected)) {
+      if (allowCustom && selected) {
+        const custom = document.createElement("option");
+        custom.value = selected;
+        custom.textContent = selected;
+        modelSelect.append(custom);
+      } else if (models.length) {
+        settings.model = models[0].id;
+      }
+    }
     syncControls();
   }
 
@@ -287,12 +388,6 @@
     return variant?.title || node?.query || "Untitled";
   }
 
-  function forwardTarget() {
-    const page = currentPage();
-    if (!page) return homeReturnId && nodeById(homeReturnId) ? homeReturnId : null;
-    return page.activeChildId && nodeById(page.activeChildId) ? page.activeChildId : null;
-  }
-
   function variantKey(spec = settings) {
     return JSON.stringify([spec.length, spec.model, spec.effort || ""]);
   }
@@ -313,7 +408,7 @@
   }
 
   function pageScroller() {
-    return window.matchMedia("(min-width: 861px)").matches ? document.querySelector(".center") : document.scrollingElement;
+    return desktopQuery.matches ? centerEl : document.scrollingElement;
   }
 
   function pageScrollY() {
@@ -337,6 +432,32 @@
     if (variant && variant.status === "ready") variant.scrollY = pageScrollY();
   }
 
+  function flightKey(page, key) {
+    return `${page.id}:${key}`;
+  }
+
+  function abortVariant(page, key, removeUnfinished = false) {
+    const id = flightKey(page, key);
+    const controller = inFlight.get(id);
+    if (controller) {
+      inFlight.delete(id);
+      controller.abort();
+    }
+    if (removeUnfinished) {
+      const existing = page.variants[key];
+      if (existing && (existing.status === "loading" || existing.status === "streaming")) {
+        delete page.variants[key];
+      }
+    }
+  }
+
+  function abortAllRequests() {
+    for (const controller of inFlight.values()) {
+      controller.abort();
+    }
+    inFlight.clear();
+  }
+
   function openFromCurrent(term) {
     const page = currentPage();
     const variant = activeVariant(page);
@@ -345,29 +466,29 @@
     openPage(term, trail, page);
   }
 
-  function openPage(query, trail, parent, requestedLength) {
+  function openPage(query, trail, parent) {
     snapshotScroll();
     hideChip();
     const siblings = parent
       ? parent.children.map(nodeById)
       : nodes.filter((node) => !node.parentId);
-    const length = requestedLength || settings.length || "medium";
     const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase());
     if (existing) {
       if (parent) parent.activeChildId = existing.id;
       moveTo(existing.id, "push");
       return;
     }
+    const spec = { ...settings };
     const page = {
       id: crypto.randomUUID(),
       parentId: parent ? parent.id : null,
       children: [],
       activeChildId: null,
       query,
-      length,
+      length: spec.length || "medium",
       trail: trail.slice(),
       variants: {},
-      activeKey: variantKey(),
+      activeKey: variantKey(spec),
     };
     nodes.push(page);
     if (parent) {
@@ -377,11 +498,9 @@
     } else {
       placeRoot(page);
     }
-    scrollGraphTo = page.id;
     currentId = page.id;
-    homeReturnId = page.id;
     writeHistory("push");
-    ensureVariant(page, settings, false);
+    ensureVariant(page, spec, false);
     saveSession();
     render();
     setPageScroll(0);
@@ -392,7 +511,14 @@
     if (!page) return;
     snapshotScroll();
     hideChip();
-    ensureVariant(page, { ...settings }, force);
+    const spec = { ...settings };
+    const nextKey = variantKey(spec);
+    if (force) {
+      abortVariant(page, nextKey, true);
+    } else if (page.activeKey && page.activeKey !== nextKey) {
+      abortVariant(page, page.activeKey, true);
+    }
+    ensureVariant(page, spec, force);
     render();
     if (!force) restoreScroll(activeVariant(page));
     else setPageScroll(0);
@@ -402,6 +528,7 @@
   function ensureVariant(page, spec, force) {
     const key = variantKey(spec);
     page.activeKey = key;
+    page.length = spec.length || page.length || "medium";
     const storedKey = cacheKey(page.query, page.trail, spec);
     if (!force) {
       const cached = cache.get(storedKey);
@@ -410,12 +537,17 @@
         return;
       }
       const existing = page.variants[key];
-      if (existing && (existing.status === "ready" || existing.status === "loading" || existing.status === "streaming")) return;
+      if (existing && (existing.status === "ready" || existing.status === "loading" || existing.status === "streaming")) {
+        return;
+      }
     } else {
+      abortVariant(page, key, true);
       cache.delete(storedKey);
     }
 
     const requestId = ++requestSeq;
+    const controller = new AbortController();
+    inFlight.set(flightKey(page, key), controller);
     page.variants[key] = {
       status: "loading",
       requestId,
@@ -428,18 +560,19 @@
       model: spec.model,
       effort: spec.effort || "",
     };
-    loadVariant(page, spec, key, requestId);
+    loadVariant(page, spec, key, requestId, controller);
   }
 
-  async function loadVariant(page, spec, key, requestId) {
+  async function loadVariant(page, spec, key, requestId, controller) {
+    const id = flightKey(page, key);
     let paintQueued = false;
-    const stillCurrent = () => page.variants[key]?.requestId === requestId;
+    const stillCurrent = () => !controller.signal.aborted && page.variants[key]?.requestId === requestId;
     const paint = () => {
       if (!stillCurrent() || currentPage() !== page || page.activeKey !== key) return;
       const variant = page.variants[key];
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
-      pageStatus.textContent = loadingLabel(page, variant);
+      pageStatus.textContent = loadingLabel(variant);
       if (variant.html) pageBody.innerHTML = variant.html;
       document.title = `${variant.title || page.query} · Knowledge Browser`;
     };
@@ -454,6 +587,7 @@
           model: spec.model,
           effort: spec.effort,
         }),
+        signal: controller.signal,
       });
       if (!response.ok || !response.body) {
         const data = await response.json().catch(() => ({}));
@@ -463,43 +597,59 @@
       let buffer = "";
       let markdown = "";
       let doneEvent = null;
+
+      const handleChunk = (chunk) => {
+        const dataLines = chunk
+          .split(/\r?\n/)
+          .filter((item) => item.startsWith("data:"))
+          .map((item) => item.slice(5).trim());
+        if (!dataLines.length) return;
+        let event;
+        try {
+          event = JSON.parse(dataLines.join("\n"));
+        } catch {
+          return;
+        }
+        if (!stillCurrent()) return;
+        if (event.type === "error") throw new Error(event.error || "This page could not be generated.");
+        if (event.type === "delta") {
+          markdown += event.text || "";
+          const variant = page.variants[key];
+          variant.status = "streaming";
+          variant.markdown = markdown;
+          variant.html = KnowledgeMarkdown.renderMarkdown(markdown);
+          if (!paintQueued) {
+            paintQueued = true;
+            requestAnimationFrame(() => {
+              paintQueued = false;
+              paint();
+            });
+          }
+        }
+        if (event.type === "done") doneEvent = event;
+      };
+
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += value;
-        const chunks = buffer.split("\n\n");
+        const chunks = buffer.split(/\r?\n\r?\n/);
         buffer = chunks.pop() || "";
         for (const chunk of chunks) {
-          const line = chunk.split("\n").find((item) => item.startsWith("data:"));
-          if (!line) continue;
-          let event;
-          try {
-            event = JSON.parse(line.slice(5).trim());
-          } catch {
-            continue;
-          }
+          handleChunk(chunk);
           if (!stillCurrent()) return;
-          if (event.type === "error") throw new Error(event.error || "This page could not be generated.");
-          if (event.type === "delta") {
-            markdown += event.text || "";
-            const variant = page.variants[key];
-            variant.status = "streaming";
-            variant.markdown = markdown;
-            variant.html = KnowledgeMarkdown.renderMarkdown(markdown);
-            if (!paintQueued) {
-              paintQueued = true;
-              requestAnimationFrame(() => {
-                paintQueued = false;
-                paint();
-              });
-            }
-          }
-          if (event.type === "done") doneEvent = event;
         }
       }
+      if (buffer.trim()) {
+        handleChunk(buffer);
+      }
+
       if (!stillCurrent()) return;
       const data = doneEvent || {};
-      const finalMarkdown = data.markdown || markdown;
+      const finalMarkdown = KnowledgeMarkdown.stripOuterFence(data.markdown || markdown).trim();
+      if (!finalMarkdown) {
+        throw new Error("This page could not be generated.");
+      }
       const content = {
         status: "ready",
         title: data.title || extractStreamTitle(finalMarkdown) || page.query,
@@ -520,6 +670,10 @@
         status: "error",
         error: err instanceof Error ? err.message : "This page could not be generated.",
       };
+    } finally {
+      if (inFlight.get(id) === controller) {
+        inFlight.delete(id);
+      }
     }
 
     saveSession();
@@ -531,7 +685,12 @@
 
   function extractStreamTitle(markdown) {
     const match = String(markdown || "").match(/^#\s+(.+)$/m);
-    return match ? match[1].replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, term, display) => display || term).trim() : "";
+    return match
+      ? match[1]
+          .replace(/\s+#+\s*$/, "")
+          .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, term, display) => display || term)
+          .trim()
+      : "";
   }
 
   function showNode(nextId) {
@@ -539,7 +698,6 @@
     hideChip();
     currentId = nextId || null;
     if (currentId) {
-      homeReturnId = currentId;
       let walk = nodeById(currentId);
       while (walk?.parentId) {
         const parent = nodeById(walk.parentId);
@@ -548,7 +706,6 @@
         walk = parent;
       }
     }
-    restoring = true;
     const page = currentPage();
     if (page) {
       const variant = activeVariant(page);
@@ -559,10 +716,12 @@
         saveSettings();
         syncControls();
       }
+      if (!variant || variant.status === "pending") {
+        ensureVariant(page, variant || { ...settings }, false);
+      }
     }
     render();
     restoreScroll(activeVariant());
-    restoring = false;
     saveSession();
   }
 
@@ -594,10 +753,10 @@
     searchInput.value = page.query;
     document.title = `${variant?.title || page.query} · Knowledge Browser`;
 
-    if (!variant || variant.status === "loading" || (variant.status === "streaming" && !variant.html)) {
+    if (!variant || variant.status === "pending" || variant.status === "loading" || (variant.status === "streaming" && !variant.html)) {
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
-      pageStatus.textContent = loadingLabel(page, variant);
+      pageStatus.textContent = loadingLabel(variant);
       pageBody.innerHTML = `
         <h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1>
         <div class="loading-line"></div>
@@ -610,7 +769,7 @@
     if (variant.status === "streaming") {
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
-      pageStatus.textContent = loadingLabel(page, variant);
+      pageStatus.textContent = loadingLabel(variant);
       pageBody.innerHTML = variant.html;
       return;
     }
@@ -627,14 +786,12 @@
     pageBody.innerHTML = variant.html;
   }
 
-  function loadingLabel(page, variant) {
+  function loadingLabel(variant) {
     const spec = variant || settings;
     const model = models.find((item) => item.id === spec.model);
     const effort = spec.effort ? ` · ${spec.effort}` : "";
     return `Writing a ${spec.length || settings.length} page with ${model?.label || spec.model}${effort}…`;
   }
-
-  let scrollGraphTo = null;
 
   function placeRoot(node) {
     node.columnId = node.id;
@@ -657,7 +814,9 @@
   }
 
   function backfillLayout() {
-    function visit(node, parent) {
+    function visit(node, parent, seen) {
+      if (seen.has(node.id)) return;
+      seen.add(node.id);
       if (!node.columnId || !node.row) {
         if (!parent) placeRoot(node);
         else {
@@ -676,10 +835,11 @@
       }
       node.children.forEach((id) => {
         const child = nodeById(id);
-        if (child) visit(child, node);
+        if (child) visit(child, node, seen);
       });
     }
-    nodes.filter((node) => !node.parentId).forEach((root) => visit(root, null));
+    const seen = new Set();
+    nodes.filter((node) => !node.parentId).forEach((root) => visit(root, null, seen));
   }
 
   function renderTree() {
@@ -687,6 +847,7 @@
     backfillLayout();
     const roots = nodes.filter((node) => !node.parentId);
     if (!roots.length) {
+      currentEdges = [];
       const empty = document.createElement("p");
       empty.className = "tree-empty";
       empty.textContent = "A new search starts a history.";
@@ -715,6 +876,7 @@
         });
       }
     });
+    currentEdges = edges;
     treeEl.style.gridTemplateColumns = `repeat(${maxLane}, max-content)`;
     treeEl.style.gridTemplateRows = `repeat(${maxRow}, 2.1rem)`;
     placed.forEach((item) => {
@@ -727,10 +889,13 @@
       button.style.gridColumn = String(item.lane);
       button.style.gridRow = String(item.row);
       button.textContent = nodeTitle(nodeById(item.id));
-      button.addEventListener("click", () => moveTo(item.id, "push"));
+      button.addEventListener("click", () => {
+        moveTo(item.id, "push");
+        focusArticlePane();
+      });
       treeEl.append(button);
     });
-    drawGraphLines(edges);
+    scheduleGraphLines(true);
   }
 
   function graphNeighbor(key) {
@@ -758,11 +923,25 @@
     return options[0]?.id || null;
   }
 
+  function nodeDepth(node) {
+    let depth = 0;
+    let walk = node;
+    const seen = new Set();
+    while (walk?.parentId && !seen.has(walk.id)) {
+      seen.add(walk.id);
+      walk = nodeById(walk.parentId);
+      if (walk) depth += 1;
+    }
+    return depth;
+  }
+
   function collapseSizeNodes() {
-    const extras = nodes.filter((node) => {
-      const parent = nodeById(node.parentId);
-      return parent && parent.query.toLowerCase() === node.query.toLowerCase();
-    }).sort((a, b) => (b.row || 0) - (a.row || 0));
+    const extras = nodes
+      .filter((node) => {
+        const parent = nodeById(node.parentId);
+        return parent && parent.query.toLowerCase() === node.query.toLowerCase();
+      })
+      .sort((a, b) => nodeDepth(b) - nodeDepth(a));
     if (!extras.length) return;
     for (const extra of extras) {
       const parent = nodeById(extra.parentId);
@@ -770,11 +949,14 @@
       parent.variants = { ...extra.variants, ...parent.variants };
       if (currentId === extra.id) {
         currentId = parent.id;
-        parent.activeKey = extra.activeKey || parent.activeKey;
+        if (extra.activeKey && extra.variants[extra.activeKey]) {
+          parent.variants[extra.activeKey] = extra.variants[extra.activeKey];
+          parent.activeKey = extra.activeKey;
+        }
       }
       for (const childId of extra.children) {
         const child = nodeById(childId);
-        if (!child || child.query.toLowerCase() === extra.query.toLowerCase()) continue;
+        if (!child) continue;
         child.parentId = parent.id;
         if (!parent.children.includes(childId)) parent.children.push(childId);
       }
@@ -783,7 +965,17 @@
       const index = nodes.indexOf(extra);
       if (index >= 0) nodes.splice(index, 1);
     }
-    const used = new Set(nodes.map((node) => node.columnId));
+
+    const fixRows = (node, row, seen) => {
+      if (!node || seen.has(node.id)) return;
+      seen.add(node.id);
+      if (node.row) node.row = row;
+      node.children.forEach((id) => fixRows(nodeById(id), row + 1, seen));
+    };
+    const seen = new Set();
+    nodes.filter((node) => !node.parentId).forEach((root) => fixRows(root, 1, seen));
+
+    const used = new Set(nodes.map((node) => node.columnId).filter(Boolean));
     columnOrder = columnOrder.filter((id) => used.has(id));
     saveSession();
   }
@@ -791,89 +983,60 @@
   function pathTo(id) {
     const path = new Set();
     let walk = nodeById(id);
-    while (walk) {
+    const seen = new Set();
+    while (walk && !seen.has(walk.id)) {
+      seen.add(walk.id);
       path.add(walk.id);
       walk = nodeById(walk.parentId);
     }
     return path;
   }
 
-  function rootOf(id) {
-    let walk = nodeById(id);
-    while (walk?.parentId) walk = nodeById(walk.parentId);
-    return walk;
-  }
-
-  function layoutHistory(root, path) {
-    const spine = new Set();
-    let walk = root;
-    const guard = new Set();
-    while (walk && !guard.has(walk.id)) {
-      guard.add(walk.id);
-      spine.add(walk.id);
-      const kids = walk.children.map(nodeById).filter(Boolean);
-      if (!kids.length) break;
-      walk = kids.find((child) => path.has(child.id)) || nodeById(walk.activeChildId) || kids[0];
-    }
-    const nodesOut = [];
-    const edges = [];
-    let maxCol = 1;
-    let nextLane = 1;
-    function walkNode(node, lane, col) {
-      nodesOut.push({ id: node.id, lane, col });
-      maxCol = Math.max(maxCol, col);
-      const kids = node.children.map(nodeById).filter(Boolean);
-      if (!kids.length) return;
-      const straight = kids.find((child) => spine.has(child.id)) || kids[0];
-      kids.forEach((child) => {
-        const childLane = child.id === straight.id ? lane : ++nextLane;
-        edges.push({ from: node.id, to: child.id, fromCol: col, toCol: col + 1, fromLane: lane, toLane: childLane });
-        walkNode(child, childLane, col + 1);
-      });
-    }
-    walkNode(root, 1, 1);
-    return { nodes: nodesOut, edges, maxCol };
-  }
-
   function keepNodeVisible(node, scroller) {
     const box = scroller.getBoundingClientRect();
     const rect = node.getBoundingClientRect();
+    if (!box.width && !box.height) return;
     if (rect.left < box.left) scroller.scrollLeft -= box.left - rect.left + 16;
     else if (rect.right > box.right) scroller.scrollLeft += rect.right - box.right + 16;
     if (rect.top < box.top) scroller.scrollTop -= box.top - rect.top + 12;
     else if (rect.bottom > box.bottom) scroller.scrollTop += rect.bottom - box.bottom + 12;
   }
 
-  function drawGraphLines(edges) {
-    requestAnimationFrame(() => {
-      const scroller = document.getElementById("graph-scroll");
-      const current = treeEl.querySelector(".is-current");
-      scrollGraphTo = null;
-      if (current && scroller) keepNodeVisible(current, scroller);
-      treeEl.querySelector(".graph-lines")?.remove();
-      if (!edges.length) return;
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("class", "graph-lines");
-      const bounds = treeEl.getBoundingClientRect();
-      edges.forEach((edge) => {
-        const from = treeEl.querySelector(`[data-id="${edge.from}"]`);
-        const to = treeEl.querySelector(`[data-id="${edge.to}"]`);
-        if (!from || !to) return;
-        const a = from.getBoundingClientRect();
-        const b = to.getBoundingClientRect();
-        const x1 = a.left + a.width / 2 - bounds.left;
-        const y1 = a.bottom - bounds.top;
-        const x2 = b.left + b.width / 2 - bounds.left;
-        const y2 = b.top - bounds.top;
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        const mid = y1 + Math.max(6, (y2 - y1) / 2);
-        path.setAttribute("d", edge.fromLane === edge.toLane
-          ? `M ${x1} ${y1} V ${y2}`
-          : `M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`);
-        svg.append(path);
-      });
-      treeEl.prepend(svg);
+  function scheduleGraphLines(keepVisible = false) {
+    cancelAnimationFrame(graphFrame);
+    graphFrame = requestAnimationFrame(() => {
+      paintGraphLines(currentEdges, keepVisible);
     });
+  }
+
+  function paintGraphLines(edges, keepVisible) {
+    const scroller = document.getElementById("graph-scroll");
+    const current = treeEl.querySelector(".is-current");
+    if (keepVisible && current && scroller) keepNodeVisible(current, scroller);
+    treeEl.querySelector(".graph-lines")?.remove();
+    if (!edges.length) return;
+    const bounds = treeEl.getBoundingClientRect();
+    if (!bounds.width && !bounds.height) return;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "graph-lines");
+    edges.forEach((edge) => {
+      const from = treeEl.querySelector(`[data-id="${CSS.escape(edge.from)}"]`);
+      const to = treeEl.querySelector(`[data-id="${CSS.escape(edge.to)}"]`);
+      if (!from || !to) return;
+      const a = from.getBoundingClientRect();
+      const b = to.getBoundingClientRect();
+      const x1 = a.left + a.width / 2 - bounds.left;
+      const y1 = a.bottom - bounds.top;
+      const x2 = b.left + b.width / 2 - bounds.left;
+      const y2 = b.top - bounds.top;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const mid = y1 + Math.max(6, (y2 - y1) / 2);
+      path.setAttribute("d", edge.fromLane === edge.toLane
+        ? `M ${x1} ${y1} V ${y2}`
+        : `M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`);
+      svg.append(path);
+    });
+    treeEl.prepend(svg);
   }
 
   function queueSelectionChip() {
@@ -919,38 +1082,35 @@
     selectedTerm = "";
   }
 
+  function setDrawer(name) {
+    const showHistory = name === "history";
+    const showTools = name === "tools";
+    document.body.classList.toggle("show-history", showHistory);
+    document.body.classList.toggle("show-tools", showTools);
+    openHistoryBtn?.setAttribute("aria-expanded", showHistory ? "true" : "false");
+    openToolsBtn?.setAttribute("aria-expanded", showTools ? "true" : "false");
+    if (drawerBackdrop) drawerBackdrop.hidden = !showHistory && !showTools;
+    if (showHistory) scheduleGraphLines(true);
+  }
+
   function bindMobileDrawers() {
-    const backdrop = document.getElementById("drawer-backdrop");
-    const historyBtn = document.getElementById("open-history");
-    const toolsBtn = document.getElementById("open-tools");
-    const setDrawer = (name) => {
-      document.body.classList.toggle("show-history", name === "history");
-      document.body.classList.toggle("show-tools", name === "tools");
-      historyBtn?.setAttribute("aria-expanded", name === "history" ? "true" : "false");
-      toolsBtn?.setAttribute("aria-expanded", name === "tools" ? "true" : "false");
-    };
-    historyBtn?.addEventListener("click", () => {
+    openHistoryBtn?.addEventListener("click", () => {
       setDrawer(document.body.classList.contains("show-history") ? null : "history");
     });
-    toolsBtn?.addEventListener("click", () => {
+    openToolsBtn?.addEventListener("click", () => {
       setDrawer(document.body.classList.contains("show-tools") ? null : "tools");
     });
-    backdrop?.addEventListener("click", () => setDrawer(null));
+    drawerBackdrop?.addEventListener("click", () => setDrawer(null));
     document.querySelectorAll(".drawer-close").forEach((button) => {
       button.addEventListener("click", () => setDrawer(null));
-    });
-    window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") setDrawer(null);
     });
     treeEl.addEventListener("click", (event) => {
       if (event.target.closest(".graph-node")) setDrawer(null);
     });
-    searchForm.addEventListener("submit", () => setDrawer(null));
 
-    const narrow = window.matchMedia("(max-width: 860px)");
     let lastY = window.scrollY;
     window.addEventListener("scroll", () => {
-      if (!narrow.matches || document.body.classList.contains("show-history") || document.body.classList.contains("show-tools")) {
+      if (!narrowQuery.matches || document.body.classList.contains("show-history") || document.body.classList.contains("show-tools")) {
         document.body.classList.remove("hide-mobile-bar");
         lastY = window.scrollY;
         return;
@@ -978,6 +1138,7 @@
       if (!dragging) return;
       const width = Math.min(Math.max(event.clientX, 140), Math.round(window.innerWidth * 0.55));
       document.documentElement.style.setProperty("--history-width", `${width}px`);
+      scheduleGraphLines(false);
     });
     const stop = () => {
       if (!dragging) return;
@@ -985,6 +1146,7 @@
       document.body.classList.remove("is-resizing");
       const width = getComputedStyle(document.documentElement).getPropertyValue("--history-width").trim();
       if (width) localStorage.setItem("kb-history-width", width);
+      scheduleGraphLines(false);
     };
     handle.addEventListener("pointerup", stop);
     handle.addEventListener("pointercancel", stop);
@@ -1064,13 +1226,27 @@
           };
           variants[key] = ready;
           cache.set(cacheKey(raw.query, trail, spec), ready);
-        } else if (variant.status === "loading" || variant.status === "pending") {
+        } else if (
+          variant.status === "loading" ||
+          variant.status === "streaming" ||
+          variant.status === "pending"
+        ) {
           variants[key] = {
             status: "pending",
             title: raw.query,
             markdown: "",
             html: "",
             error: "",
+            scrollY: 0,
+            ...spec,
+          };
+        } else if (variant.status === "error") {
+          variants[key] = {
+            status: "error",
+            title: variant.title || raw.query,
+            markdown: "",
+            html: "",
+            error: typeof variant.error === "string" && variant.error ? variant.error : "This page could not be generated.",
             scrollY: 0,
             ...spec,
           };
@@ -1095,7 +1271,6 @@
       : null;
     if (Array.isArray(saved.columnOrder)) columnOrder = saved.columnOrder.filter((id) => typeof id === "string");
     currentId = nodeById(saved.currentId) ? saved.currentId : nodeById(legacyId) ? legacyId : null;
-    homeReturnId = currentId;
     collapseSizeNodes();
     const page = currentPage();
     const variant = activeVariant(page);
@@ -1125,16 +1300,24 @@
         query: page.query,
         trail: page.trail,
         activeKey: page.activeKey,
-        variants: Object.fromEntries(Object.entries(page.variants).map(([key, variant]) => [key, {
-          status: variant.status === "loading" ? "pending" : variant.status,
-          title: variant.title,
-          markdown: variant.markdown,
-          error: variant.error,
-          scrollY: variant.scrollY || 0,
-          length: variant.length,
-          model: variant.model,
-          effort: variant.effort || "",
-        }])),
+        variants: Object.fromEntries(
+          Object.entries(page.variants).map(([key, variant]) => {
+            const unfinished = variant.status === "loading" || variant.status === "streaming";
+            return [
+              key,
+              {
+                status: unfinished ? "pending" : variant.status,
+                title: variant.title,
+                markdown: unfinished ? "" : variant.markdown,
+                error: variant.error,
+                scrollY: unfinished ? 0 : (variant.scrollY || 0),
+                length: variant.length,
+                model: variant.model,
+                effort: variant.effort || "",
+              },
+            ];
+          }),
+        ),
       })),
     };
     try {
@@ -1167,12 +1350,14 @@
         if (!models.some((item) => item.id === settings.model)) {
           settings.model = data.defaultModel || models[0].id;
         }
-        fillModelSelect();
+        fillModelSelect(false);
         saveSettings();
       }
       if (!data.ready) {
         statusNote.hidden = false;
         statusNote.textContent = data.message || "The model is not available on this deployment yet.";
+      } else {
+        statusNote.hidden = true;
       }
     } catch {
       statusNote.hidden = false;

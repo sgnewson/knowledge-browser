@@ -13,10 +13,22 @@ export async function POST(request) {
     return Response.json({ error: parsed.error }, { status: parsed.status });
   }
 
+  const abortController = new AbortController();
+  if (request.signal) {
+    if (request.signal.aborted) abortController.abort(request.signal.reason);
+    else request.signal.addEventListener("abort", () => abortController.abort(request.signal.reason), { once: true });
+  }
+  let closed = false;
+
   const stream = new ReadableStream({
     async start(controller) {
       const send = (event) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+        } catch {
+          closed = true;
+        }
       };
       try {
         const token = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
@@ -24,9 +36,14 @@ export async function POST(request) {
           send({ type: "error", error: "AI Gateway is not signed in on this deployment." });
           return;
         }
-        const generated = await generatePage(token, parsed, (text) => {
-          send({ type: "delta", text });
-        });
+        const generated = await generatePage(
+          token,
+          parsed,
+          (text) => {
+            send({ type: "delta", text });
+          },
+          abortController.signal,
+        );
         logPage(parsed, generated.timing, null, generated.markdown);
         send({
           type: "done",
@@ -39,6 +56,7 @@ export async function POST(request) {
           effort: parsed.effort,
         });
       } catch (err) {
+        if (abortController.signal.aborted) return;
         const status = err?.status;
         logPage(parsed, err?.timing, err instanceof Error ? err.message : "unknown");
         const error =
@@ -49,8 +67,19 @@ export async function POST(request) {
               : "The model could not generate this page. Try again.";
         send({ type: "error", error });
       } finally {
-        controller.close();
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            // Stream was already cancelled or closed.
+          }
+        }
       }
+    },
+    cancel() {
+      closed = true;
+      abortController.abort();
     },
   });
 
