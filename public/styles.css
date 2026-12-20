@@ -574,7 +574,11 @@ main {
   margin: 0 0 16px;
 }
 
-.home {
+.home[hidden] {
+  display: none;
+}
+
+.home:not([hidden]) {
   min-height: calc(100dvh - 10rem);
   display: flex;
   flex-direction: column;
