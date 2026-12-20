@@ -27,7 +27,7 @@ export async function POST(request) {
         const generated = await generatePage(token, parsed, (text) => {
           send({ type: "delta", text });
         });
-        logPage(parsed, generated.timing);
+        logPage(parsed, generated.timing, null, generated.markdown);
         send({
           type: "done",
           title: extractTitle(generated.markdown) || parsed.query,
@@ -63,7 +63,8 @@ export async function POST(request) {
   });
 }
 
-function logPage(parsed, timing, error) {
+function logPage(parsed, timing, error, markdown) {
+  const text = typeof markdown === "string" ? markdown : "";
   const entry = {
     operation: "knowledge-browser.page",
     term: parsed.query,
@@ -71,6 +72,8 @@ function logPage(parsed, timing, error) {
     length: parsed.length,
     model: parsed.model,
     effort: parsed.effort || null,
+    responseChars: text.length,
+    responseBytes: Buffer.byteLength(text),
     firstTokenMs: timing?.firstTokenMs ?? null,
     lastTokenMs: timing?.lastTokenMs ?? null,
   };
