@@ -1,11 +1,9 @@
 # Intent
 
-This project is an AI harness that sits between an LLM wrapper and Wikipedia. It is for learning new topics or reviewing non-fiction interests.
+Knowledge Browser is an AI-powered reading interface that feels like Wikipedia but generates its pages on demand.
 
-A reader searches a term and gets a generated page that answers it, like an LLM prompt and response. The page automatically includes links for interesting terms. The reader can also select arbitrary text and treat that selection as a link. Clicking one of those links, or using a selection as a link, opens a new page, like following a Wikipedia link.
+Search a topic and get a clear, generated page with Wikipedia-style links for related concepts. Select any text to turn it into a new page. Each page is a fresh model response that receives only the titles of pages already visited (not their full content), so the conversation stays focused and lightweight.
 
-Each new page is a fresh model response. It receives the titles of the pages already visited, not the full text of earlier pages.
+History works like a real browser: back and forward (including mobile swipe) restore the exact page content and scroll position. Already-opened pages are never regenerated.
 
-Back and forward buttons, and mobile swipe back, keep page history. Going back or forward restores the exact page content and the same scroll position. Pages that have already been opened are not regenerated.
-
-The work is local for now. This file does not ask for a push to the remote repository.
+The goal is a calm, exploratory tool for learning new subjects or reviewing non-fiction interests — something between a traditional encyclopedia and an LLM chat, optimized for following curiosity rather than conversation.
