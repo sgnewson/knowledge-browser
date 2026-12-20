@@ -574,12 +574,22 @@ main {
   margin: 0 0 16px;
 }
 
+.home {
+  min-height: calc(100dvh - 10rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
 .home-search {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
-  max-width: 36rem;
-  margin: 8px 0 28px;
+  width: min(36rem, 100%);
+  margin: 0 auto 2.2rem;
 }
 
 .home-search input {
@@ -599,8 +609,28 @@ main {
 }
 
 .home h1 {
-  font-size: clamp(2rem, 5vw, 3.2rem);
-  max-width: 14ch;
+  max-width: none;
+  margin: 0 0 1.6rem;
+  font-size: clamp(2.8rem, 8vw, 4.4rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+.home-notes {
+  max-width: 28rem;
+  color: var(--muted);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.home-notes p {
+  margin: 0;
+}
+
+.home .status-note {
+  text-align: left;
+  width: min(36rem, 100%);
 }
 
 .eyebrow {

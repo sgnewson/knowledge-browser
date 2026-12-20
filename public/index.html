@@ -30,11 +30,7 @@
       </div>
       <main id="main">
         <section id="home" class="home">
-          <p class="eyebrow">Knowledge Browser</p>
-          <h1>Read a topic the way you would follow an encyclopedia.</h1>
-          <p class="lede">
-            Search for a term and get a generated page. Follow the links, or select any phrase and open it as a new page. Back and forward restore the exact page you already read.
-          </p>
+          <h1>Knowledge Browser</h1>
           <form id="home-search" class="home-search" role="search">
             <label class="sr-only" for="home-search-input">Search a topic</label>
             <input
@@ -49,12 +45,9 @@
             />
             <button type="submit" class="search-btn">New</button>
           </form>
-          <ul class="hints">
-            <li>Links on the page are generated with the article.</li>
-            <li>Select any text to treat it as a link.</li>
-            <li>Each new page keeps the titles of the pages you came from, so ambiguous terms stay in context.</li>
-            <li>New starts another history. A branch appears only after you leave a page and open a different link.</li>
-          </ul>
+          <div class="home-notes">
+            <p>Search a term, follow the links, or select any phrase and open it as a new page. Each link keeps the titles you came from, so the next page stays in context.</p>
+          </div>
           <p id="status-note" class="status-note" hidden></p>
         </section>
 
