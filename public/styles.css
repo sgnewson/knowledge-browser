@@ -84,7 +84,7 @@ input {
 
 .app {
   display: grid;
-  grid-template-columns: 15.5rem minmax(0, 1fr) 13.5rem;
+  grid-template-columns: minmax(0, 1fr) 14.5rem;
   min-height: 100dvh;
 }
 
@@ -101,12 +101,115 @@ input {
   background: color-mix(in srgb, var(--paper) 94%, var(--chrome-mix));
 }
 
-.side-history {
-  border-right: 1px solid var(--line);
-}
-
 .side-tools {
   border-left: 1px solid var(--line);
+}
+
+.history-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 52px;
+  max-height: 9.5rem;
+  padding: 8px 10px 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 92%, var(--chrome-mix));
+}
+
+.history-bar .nav-buttons {
+  align-items: center;
+}
+
+.history-bar .icon-btn {
+  width: 34px;
+  min-height: 34px;
+}
+
+.graph-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.graph {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 8px 18px;
+  min-height: 36px;
+  min-width: min-content;
+  padding: 2px 8px 6px 2px;
+}
+
+.graph-node {
+  z-index: 1;
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-align: left;
+  padding: 5px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.graph-node.is-side {
+  color: var(--muted);
+  opacity: 0.62;
+}
+
+.graph-node.is-current {
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 650;
+  opacity: 1;
+}
+
+.graph-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.graph-lines path {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+
+.new-history {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.new-history label {
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.new-history input,
+.new-history .search-btn {
+  width: 100%;
 }
 
 .side h2 {

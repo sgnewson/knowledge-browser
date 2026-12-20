@@ -12,40 +12,20 @@
   </head>
   <body>
     <div class="app">
-      <aside class="side side-history">
-        <div class="side-head">
-          <h2>History</h2>
-          <div class="nav-buttons">
-            <button type="button" id="back-btn" class="icon-btn" aria-label="Back to parent" disabled>
-              <span aria-hidden="true">←</span>
-            </button>
-            <button type="button" id="forward-btn" class="icon-btn" aria-label="Forward to last branch" disabled>
-              <span aria-hidden="true">→</span>
-            </button>
-          </div>
-        </div>
-        <nav id="tree" class="tree" aria-label="Reading history"></nav>
-      </aside>
-
       <div class="center">
-      <header class="chrome">
-        <div class="chrome-row">
-          <form id="search-form" class="search" role="search">
-            <label class="sr-only" for="search-input">Search a topic</label>
-            <input
-              id="search-input"
-              name="q"
-              type="search"
-              enterkeyhint="search"
-              autocomplete="off"
-              autocorrect="off"
-              spellcheck="false"
-              placeholder="Search a topic"
-            />
-            <button type="submit" class="search-btn">Search</button>
-          </form>
+      <div class="history-bar">
+        <div class="nav-buttons">
+          <button type="button" id="back-btn" class="icon-btn" aria-label="Back to parent" disabled>
+            <span aria-hidden="true">←</span>
+          </button>
+          <button type="button" id="forward-btn" class="icon-btn" aria-label="Forward to last branch" disabled>
+            <span aria-hidden="true">→</span>
+          </button>
         </div>
-      </header>
+        <div id="graph-scroll" class="graph-scroll">
+          <nav id="tree" class="graph" aria-label="Reading history"></nav>
+        </div>
+      </div>
 
       <main id="main">
         <section id="home" class="home">
@@ -58,7 +38,7 @@
             <li>Links on the page are generated with the article.</li>
             <li>Select any text to treat it as a link.</li>
             <li>Each new page keeps the titles of the pages you came from, so ambiguous terms stay in context.</li>
-            <li>Going back and opening another link keeps the other branch in the history tree.</li>
+            <li>New starts another history. A branch appears only after you leave a page and open a different link.</li>
           </ul>
           <p id="status-note" class="status-note" hidden></p>
         </section>
@@ -71,6 +51,20 @@
       </div>
 
       <aside class="side side-tools">
+        <form id="search-form" class="search new-history" role="search">
+          <label for="search-input">New history</label>
+          <input
+            id="search-input"
+            name="q"
+            type="search"
+            enterkeyhint="search"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
+            placeholder="Search a topic"
+          />
+          <button type="submit" class="search-btn">New</button>
+        </form>
         <h2>Page</h2>
         <div class="controls">
           <div class="segment" role="radiogroup" aria-label="Article length">

@@ -505,41 +505,144 @@
     if (!roots.length) {
       const empty = document.createElement("p");
       empty.className = "tree-empty";
-      empty.textContent = "Searches and links branch here.";
+      empty.textContent = "A new search starts a history.";
       treeEl.append(empty);
       return;
     }
+    const path = pathTo(currentId);
+    const currentRoot = rootOf(currentId);
+    const ordered = [
+      ...roots.filter((node) => node !== currentRoot),
+      ...(currentRoot ? [currentRoot] : roots.slice(-1)),
+    ];
+    const seen = new Set();
+    const columns = [];
+    ordered.forEach((root) => {
+      if (!root || seen.has(root.id)) return;
+      seen.add(root.id);
+      columns.push(layoutHistory(root, path));
+    });
+    let colOffset = 1;
+    let maxLane = 1;
+    const placed = [];
+    const edges = [];
+    columns.forEach((column, index) => {
+      if (index) colOffset += 1;
+      column.nodes.forEach((item) => {
+        placed.push({ ...item, col: item.col + colOffset });
+        maxLane = Math.max(maxLane, item.lane);
+      });
+      column.edges.forEach((edge) => {
+        edges.push({
+          from: edge.from,
+          to: edge.to,
+          fromCol: edge.fromCol + colOffset,
+          toCol: edge.toCol + colOffset,
+          fromLane: edge.fromLane,
+          toLane: edge.toLane,
+        });
+      });
+      colOffset += column.maxCol;
+    });
+    treeEl.style.gridTemplateColumns = `repeat(${Math.max(colOffset, 1)}, max-content)`;
+    treeEl.style.gridTemplateRows = `repeat(${maxLane}, 2rem)`;
+    placed.forEach((item) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "graph-node";
+      button.dataset.id = item.id;
+      if (item.id === currentId) button.classList.add("is-current");
+      else if (!path.has(item.id)) button.classList.add("is-side");
+      button.style.gridColumn = String(item.col);
+      button.style.gridRow = String(item.lane);
+      button.textContent = nodeTitle(nodeById(item.id));
+      button.addEventListener("click", () => moveTo(item.id, "push"));
+      treeEl.append(button);
+    });
+    drawGraphLines(edges);
+  }
+
+  function pathTo(id) {
     const path = new Set();
-    let walk = nodeById(currentId);
+    let walk = nodeById(id);
     while (walk) {
       path.add(walk.id);
       walk = nodeById(walk.parentId);
     }
-    roots.forEach((node) => renderTreeNode(node, 0, path));
-    const current = treeEl.querySelector(".is-current");
-    const scroller = treeEl.closest(".side");
-    if (current && scroller) {
-      const top = current.offsetTop;
-      const bottom = top + current.offsetHeight;
-      if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) {
-        scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3);
-      }
-    }
+    return path;
   }
 
-  function renderTreeNode(node, depth, path) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "tree-node";
-    if (node.id === currentId) button.classList.add("is-current");
-    else if (!path.has(node.id)) button.classList.add("is-side");
-    button.style.paddingLeft = `${8 + depth * 14}px`;
-    button.textContent = nodeTitle(node);
-    button.addEventListener("click", () => moveTo(node.id, "push"));
-    treeEl.append(button);
-    node.children.forEach((childId) => {
-      const child = nodeById(childId);
-      if (child) renderTreeNode(child, depth + 1, path);
+  function rootOf(id) {
+    let walk = nodeById(id);
+    while (walk?.parentId) walk = nodeById(walk.parentId);
+    return walk;
+  }
+
+  function layoutHistory(root, path) {
+    const spine = new Set();
+    let walk = root;
+    const guard = new Set();
+    while (walk && !guard.has(walk.id)) {
+      guard.add(walk.id);
+      spine.add(walk.id);
+      const kids = walk.children.map(nodeById).filter(Boolean);
+      if (!kids.length) break;
+      walk = kids.find((child) => path.has(child.id)) || nodeById(walk.activeChildId) || kids[0];
+    }
+    const nodesOut = [];
+    const edges = [];
+    let maxCol = 1;
+    let nextLane = 1;
+    function walkNode(node, lane, col) {
+      nodesOut.push({ id: node.id, lane, col });
+      maxCol = Math.max(maxCol, col);
+      const kids = node.children.map(nodeById).filter(Boolean);
+      if (!kids.length) return;
+      const straight = kids.find((child) => spine.has(child.id)) || kids[0];
+      kids.forEach((child) => {
+        const childLane = child.id === straight.id ? lane : ++nextLane;
+        edges.push({ from: node.id, to: child.id, fromCol: col, toCol: col + 1, fromLane: lane, toLane: childLane });
+        walkNode(child, childLane, col + 1);
+      });
+    }
+    walkNode(root, 1, 1);
+    return { nodes: nodesOut, edges, maxCol };
+  }
+
+  function drawGraphLines(edges) {
+    requestAnimationFrame(() => {
+      const scroller = document.getElementById("graph-scroll");
+      const current = treeEl.querySelector(".is-current");
+      if (current && scroller) {
+        const left = current.offsetLeft;
+        const right = left + current.offsetWidth;
+        if (left < scroller.scrollLeft || right > scroller.scrollLeft + scroller.clientWidth) {
+          scroller.scrollLeft = Math.max(0, right - scroller.clientWidth + 24);
+        }
+      }
+      treeEl.querySelector(".graph-lines")?.remove();
+      if (!edges.length) return;
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", "graph-lines");
+      const bounds = treeEl.getBoundingClientRect();
+      edges.forEach((edge) => {
+        const from = treeEl.querySelector(`[data-id="${edge.from}"]`);
+        const to = treeEl.querySelector(`[data-id="${edge.to}"]`);
+        if (!from || !to) return;
+        const a = from.getBoundingClientRect();
+        const b = to.getBoundingClientRect();
+        const x1 = a.right - bounds.left;
+        const y1 = a.top + a.height / 2 - bounds.top;
+        const x2 = b.left - bounds.left;
+        const y2 = b.top + b.height / 2 - bounds.top;
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const mid = x1 + Math.max(8, (x2 - x1) / 2);
+        path.setAttribute("d", edge.fromLane === edge.toLane
+          ? `M ${x1} ${y1} H ${x2}`
+          : `M ${x1} ${y1} H ${mid} V ${y2} H ${x2}`);
+        svg.append(path);
+      });
+      treeEl.prepend(svg);
     });
   }
 
