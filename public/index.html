@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f6f1e7" />
+    <meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#16130f" media="(prefers-color-scheme: dark)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Knowledge Browser</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -11,16 +12,24 @@
   </head>
   <body>
     <div class="app">
-      <header class="chrome">
-        <div class="chrome-row">
+      <aside class="side side-history">
+        <div class="side-head">
+          <h2>History</h2>
           <div class="nav-buttons">
-            <button type="button" id="back-btn" class="icon-btn" aria-label="Back" disabled>
+            <button type="button" id="back-btn" class="icon-btn" aria-label="Back to parent" disabled>
               <span aria-hidden="true">←</span>
             </button>
-            <button type="button" id="forward-btn" class="icon-btn" aria-label="Forward" disabled>
+            <button type="button" id="forward-btn" class="icon-btn" aria-label="Forward to last branch" disabled>
               <span aria-hidden="true">→</span>
             </button>
           </div>
+        </div>
+        <nav id="tree" class="tree" aria-label="Reading history"></nav>
+      </aside>
+
+      <div class="center">
+      <header class="chrome">
+        <div class="chrome-row">
           <form id="search-form" class="search" role="search">
             <label class="sr-only" for="search-input">Search a topic</label>
             <input
@@ -36,7 +45,6 @@
             <button type="submit" class="search-btn">Search</button>
           </form>
         </div>
-        <nav id="trail" class="trail" aria-label="Reading trail" hidden></nav>
       </header>
 
       <main id="main">
@@ -50,6 +58,7 @@
             <li>Links on the page are generated with the article.</li>
             <li>Select any text to treat it as a link.</li>
             <li>Each new page keeps the titles of the pages you came from, so ambiguous terms stay in context.</li>
+            <li>Going back and opening another link keeps the other branch in the history tree.</li>
           </ul>
           <p id="status-note" class="status-note" hidden></p>
         </section>
@@ -59,6 +68,28 @@
           <div id="page-body" class="page-body"></div>
         </article>
       </main>
+      </div>
+
+      <aside class="side side-tools">
+        <h2>Page</h2>
+        <div class="controls">
+          <div class="segment" role="radiogroup" aria-label="Article length">
+            <button type="button" class="segment-btn" data-length="short" aria-pressed="false">Short</button>
+            <button type="button" class="segment-btn" data-length="medium" aria-pressed="true">Medium</button>
+            <button type="button" class="segment-btn" data-length="long" aria-pressed="false">Long</button>
+          </div>
+          <label class="picker">
+            <span>Model</span>
+            <select id="model-select" aria-label="Model"></select>
+          </label>
+          <label class="picker">
+            <span>Effort</span>
+            <select id="effort-select" aria-label="Effort"></select>
+          </label>
+          <button type="button" id="regen-btn" class="regen-btn">Regenerate</button>
+          <button type="button" id="session-id" class="session-id" title="Copy this session link"></button>
+        </div>
+      </aside>
     </div>
 
     <div id="selection-chip" class="selection-chip" hidden>

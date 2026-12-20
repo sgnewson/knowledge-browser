@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/page.js": {
+      "maxDuration": 120
+    }
+  }
+}

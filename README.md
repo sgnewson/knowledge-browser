@@ -2,7 +2,7 @@
 
 A local web app that feels like a cross between an LLM response and Wikipedia. Search a term, read a generated page, follow links or turn any selection into a new page, and use back/forward without regenerating pages you already opened.
 
-This folder is a local clone of `https://github.com/sgnewson/knowledge-browser`.
+The deployed app is locked with Vercel Authentication. Opening it requires a login to the `sgnewson` Vercel account. Page generation calls Vercel AI Gateway from a function, using the deployment's OIDC token. The browser never receives a model key.
 
 ## Start
 

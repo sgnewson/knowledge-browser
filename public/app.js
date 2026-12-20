@@ -1,4 +1,20 @@
 (() => {
+  const FALLBACK_MODELS = [
+    { id: "openai/gpt-4o-mini", label: "GPT-4o mini", efforts: [] },
+    { id: "openai/gpt-5-mini", label: "GPT-5 mini", efforts: ["minimal", "low", "medium", "high"] },
+    { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["none", "low", "medium", "high"] },
+    { id: "anthropic/claude-sonnet-5", label: "Claude Sonnet 5", efforts: ["none", "low", "medium", "high", "xhigh", "max"] },
+    { id: "spacexai/grok-4.5", label: "Grok 4.5", efforts: ["low", "medium", "high"] },
+    { id: "zai/glm-5.3-flash", label: "GLM 5.3 Flash", efforts: ["low", "high", "max"] },
+    { id: "zai/glm-5.3", label: "GLM 5.3", efforts: ["low", "high", "max"] },
+    { id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", efforts: ["none", "low", "high", "max"] },
+    { id: "deepseek/deepseek-v4.1-flash-1214", label: "DeepSeek V4.1 Flash 1214", efforts: ["none", "low", "high", "max"] },
+    { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash 1017", efforts: ["none", "low", "high", "max"] },
+    { id: "moonshotai/kimi-k3", label: "Kimi K3", efforts: ["low", "high", "max"] },
+    { id: "moonshotai/kimi-k3.1-pro", label: "Kimi K3.1 Pro", efforts: ["low", "high", "max"] },
+    { id: "amazon/ergo-1.0", label: "Ergo 1.0", efforts: ["low", "medium", "high", "xhigh", "max"] },
+  ];
+
   const homeEl = document.getElementById("home");
   const pageEl = document.getElementById("page");
   const pageBody = document.getElementById("page-body");
@@ -7,37 +23,94 @@
   const searchInput = document.getElementById("search-input");
   const backBtn = document.getElementById("back-btn");
   const forwardBtn = document.getElementById("forward-btn");
-  const trailEl = document.getElementById("trail");
+  const treeEl = document.getElementById("tree");
   const statusNote = document.getElementById("status-note");
   const chip = document.getElementById("selection-chip");
   const chipOpen = document.getElementById("selection-open");
+  const modelSelect = document.getElementById("model-select");
+  const effortSelect = document.getElementById("effort-select");
+  const regenBtn = document.getElementById("regen-btn");
+  const sessionBtn = document.getElementById("session-id");
+  const lengthButtons = [...document.querySelectorAll("[data-length]")];
 
-  const pages = [];
+  const nodes = [];
   const cache = new Map();
-  let index = -1;
+  const sessionId = readSessionId();
+  let models = FALLBACK_MODELS;
+  let currentId = null;
+  let homeReturnId = null;
+  let saveTimer = 0;
   let selectedTerm = "";
   let restoring = false;
+  let syncingControls = false;
+  let requestSeq = 0;
 
-  history.replaceState({ kb: true, index: -1 }, "", location.href);
+  const settings = loadSettings();
+  fillModelSelect();
+  syncControls();
+
+  restoreSession();
+  fillModelSelect();
+  writeHistory("replace");
+  sessionBtn.textContent = sessionId;
+  sessionBtn.addEventListener("click", copySessionLink);
 
   searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const query = searchInput.value.trim();
     if (!query) return;
-    openPage(query, []);
+    openPage(query, [], null);
   });
 
   backBtn.addEventListener("click", () => {
-    if (index >= 0) history.back();
+    const page = currentPage();
+    if (!page) return;
+    moveTo(page.parentId || null, "push");
   });
 
   forwardBtn.addEventListener("click", () => {
-    history.forward();
+    const next = forwardTarget();
+    if (!next) return;
+    moveTo(next, "push");
   });
 
   window.addEventListener("popstate", (event) => {
-    const next = event.state && typeof event.state.index === "number" ? event.state.index : -1;
-    showIndex(next);
+    if (!event.state || event.state.sessionId !== sessionId) return;
+    showNode(event.state.currentId || null);
+    saveSession();
+  });
+
+  lengthButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.dataset.length === settings.length) return;
+      settings.length = button.dataset.length;
+      saveSettings();
+      syncControls();
+      applySettingsToCurrent(false);
+    });
+  });
+
+  modelSelect.addEventListener("change", () => {
+    if (syncingControls) return;
+    settings.model = modelSelect.value;
+    const model = currentModel();
+    if (!model.efforts.includes(settings.effort)) {
+      settings.effort = preferredEffort(model);
+    }
+    saveSettings();
+    syncControls();
+    applySettingsToCurrent(false);
+  });
+
+  effortSelect.addEventListener("change", () => {
+    if (syncingControls) return;
+    settings.effort = effortSelect.value;
+    saveSettings();
+    applySettingsToCurrent(false);
+  });
+
+  regenBtn.addEventListener("click", () => {
+    applySettingsToCurrent(true);
   });
 
   pageBody.addEventListener("click", (event) => {
@@ -53,7 +126,12 @@
   document.addEventListener("mouseup", queueSelectionChip);
   document.addEventListener("keyup", queueSelectionChip);
   document.addEventListener("touchend", () => setTimeout(queueSelectionChip, 0));
-  window.addEventListener("scroll", hideChip, { passive: true });
+  window.addEventListener("scroll", () => {
+    snapshotScroll();
+    hideChip();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveSession, 250);
+  }, { passive: true });
 
   chipOpen.addEventListener("click", () => {
     const term = selectedTerm;
@@ -65,108 +143,292 @@
   loadStatus();
   render();
 
-  function currentPage() {
-    return index >= 0 ? pages[index] : null;
+  function loadSettings() {
+    const stored = readStored();
+    const model = FALLBACK_MODELS.find((item) => item.id === stored.model) || FALLBACK_MODELS[0];
+    return {
+      length: ["short", "medium", "long"].includes(stored.length) ? stored.length : "medium",
+      model: model.id,
+      effort: model.efforts.includes(stored.effort) ? stored.effort : preferredEffort(model),
+    };
   }
 
-  function cacheKey(query, trail) {
-    return JSON.stringify([query.trim().toLowerCase(), trail.map((title) => title.trim().toLowerCase())]);
+  function readStored() {
+    try {
+      return JSON.parse(sessionStorage.getItem("kb-settings") || "{}");
+    } catch {
+      return {};
+    }
+  }
+
+  function saveSettings() {
+    sessionStorage.setItem("kb-settings", JSON.stringify(settings));
+  }
+
+  function currentModel() {
+    return models.find((item) => item.id === settings.model) || models[0];
+  }
+
+  function preferredEffort(model) {
+    if (!model.efforts.length) return "";
+    if (model.efforts.includes("low")) return "low";
+    if (model.efforts.includes("medium")) return "medium";
+    return model.efforts[0];
+  }
+
+  function fillModelSelect() {
+    const selected = settings.model;
+    modelSelect.replaceChildren();
+    models.forEach((model) => {
+      const option = document.createElement("option");
+      option.value = model.id;
+      option.textContent = model.label;
+      modelSelect.append(option);
+    });
+    if (!models.some((item) => item.id === selected)) settings.model = models[0].id;
+    syncControls();
+  }
+
+  function syncControls() {
+    syncingControls = true;
+    lengthButtons.forEach((button) => {
+      button.setAttribute("aria-pressed", button.dataset.length === settings.length ? "true" : "false");
+    });
+    modelSelect.value = settings.model;
+    const model = currentModel();
+    effortSelect.replaceChildren();
+    if (!model.efforts.length) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "None";
+      effortSelect.append(option);
+      effortSelect.disabled = true;
+      settings.effort = "";
+    } else {
+      model.efforts.forEach((effort) => {
+        const option = document.createElement("option");
+        option.value = effort;
+        option.textContent = effort;
+        effortSelect.append(option);
+      });
+      if (!model.efforts.includes(settings.effort)) settings.effort = preferredEffort(model);
+      effortSelect.value = settings.effort;
+      effortSelect.disabled = false;
+    }
+    syncingControls = false;
+  }
+
+  function nodeById(id) {
+    return nodes.find((node) => node.id === id) || null;
+  }
+
+  function currentPage() {
+    return nodeById(currentId);
+  }
+
+  function nodeTitle(node) {
+    const variant = node?.variants?.[node.activeKey];
+    return variant?.title || node?.query || "Untitled";
+  }
+
+  function forwardTarget() {
+    const page = currentPage();
+    if (!page) return homeReturnId && nodeById(homeReturnId) ? homeReturnId : null;
+    return page.activeChildId && nodeById(page.activeChildId) ? page.activeChildId : null;
+  }
+
+  function variantKey(spec = settings) {
+    return JSON.stringify([spec.length, spec.model, spec.effort || ""]);
+  }
+
+  function cacheKey(query, trail, spec) {
+    return JSON.stringify([
+      query.trim().toLowerCase(),
+      trail.map((title) => title.trim().toLowerCase()),
+      spec.length,
+      spec.model,
+      spec.effort || "",
+    ]);
+  }
+
+  function activeVariant(page = currentPage()) {
+    if (!page) return null;
+    return page.variants[page.activeKey] || null;
   }
 
   function snapshotScroll() {
     const page = currentPage();
-    if (page) page.scrollY = window.scrollY;
+    const variant = activeVariant(page);
+    if (variant && variant.status === "ready") variant.scrollY = window.scrollY;
   }
 
   function openFromCurrent(term) {
     const page = currentPage();
-    const trail = page ? page.trail.concat(page.title || page.query) : [];
-    openPage(term, trail);
+    const variant = activeVariant(page);
+    const title = variant?.title || page?.query;
+    const trail = page ? page.trail.concat(title) : [];
+    openPage(term, trail, page);
   }
 
-  function openPage(query, trail) {
+  function openPage(query, trail, parent) {
     snapshotScroll();
     hideChip();
-
-    if (index < pages.length - 1) pages.splice(index + 1);
-
-    const page = {
-      id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      query,
-      trail: trail.slice(),
-      title: query,
-      markdown: "",
-      html: "",
-      scrollY: 0,
-      status: "loading",
-      error: "",
-    };
-    pages.push(page);
-    index = pages.length - 1;
-    history.pushState({ kb: true, index }, "", location.href);
-    render();
-    window.scrollTo(0, 0);
-    loadPage(page);
-  }
-
-  async function loadPage(page) {
-    const key = cacheKey(page.query, page.trail);
-    const cached = cache.get(key);
-    if (cached) {
-      applyContent(page, cached);
-      if (currentPage() === page) render();
+    const siblings = parent
+      ? parent.children.map(nodeById)
+      : nodes.filter((node) => !node.parentId);
+    const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase());
+    if (existing) {
+      if (parent) parent.activeChildId = existing.id;
+      moveTo(existing.id, "push");
       return;
     }
+    const page = {
+      id: crypto.randomUUID(),
+      parentId: parent ? parent.id : null,
+      children: [],
+      activeChildId: null,
+      query,
+      trail: trail.slice(),
+      variants: {},
+      activeKey: variantKey(),
+    };
+    nodes.push(page);
+    if (parent) {
+      parent.children.push(page.id);
+      parent.activeChildId = page.id;
+    }
+    currentId = page.id;
+    homeReturnId = page.id;
+    writeHistory("push");
+    ensureVariant(page, settings, false);
+    saveSession();
+    render();
+    window.scrollTo(0, 0);
+  }
 
+  function applySettingsToCurrent(force) {
+    const page = currentPage();
+    if (!page) return;
+    snapshotScroll();
+    hideChip();
+    ensureVariant(page, { ...settings }, force);
+    render();
+    if (!force) restoreScroll(activeVariant(page));
+    else window.scrollTo(0, 0);
+    saveSession();
+  }
+
+  function ensureVariant(page, spec, force) {
+    const key = variantKey(spec);
+    page.activeKey = key;
+    const storedKey = cacheKey(page.query, page.trail, spec);
+    if (!force) {
+      const cached = cache.get(storedKey);
+      if (cached) {
+        page.variants[key] = { ...cached, scrollY: page.variants[key]?.scrollY || 0 };
+        return;
+      }
+      const existing = page.variants[key];
+      if (existing && (existing.status === "ready" || existing.status === "loading")) return;
+    } else {
+      cache.delete(storedKey);
+    }
+
+    const requestId = ++requestSeq;
+    page.variants[key] = {
+      status: "loading",
+      requestId,
+      title: page.query,
+      markdown: "",
+      html: "",
+      error: "",
+      scrollY: 0,
+      length: spec.length,
+      model: spec.model,
+      effort: spec.effort || "",
+    };
+    loadVariant(page, spec, key, requestId);
+  }
+
+  async function loadVariant(page, spec, key, requestId) {
     try {
       const response = await fetch("/api/page", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: page.query, trail: page.trail }),
+        body: JSON.stringify({
+          query: page.query,
+          trail: page.trail,
+          length: spec.length,
+          model: spec.model,
+          effort: spec.effort,
+        }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || "This page could not be generated.");
-      }
+      if (!response.ok) throw new Error(data.error || "This page could not be generated.");
       const content = {
+        status: "ready",
         title: data.title || page.query,
         markdown: data.markdown || "",
         html: KnowledgeMarkdown.renderMarkdown(data.markdown || ""),
+        error: "",
+        scrollY: 0,
+        length: data.length || spec.length,
+        model: data.model || spec.model,
+        effort: data.effort || spec.effort || "",
       };
-      cache.set(key, content);
-      applyContent(page, content);
+      if (page.variants[key]?.requestId !== requestId) return;
+      cache.set(cacheKey(page.query, page.trail, spec), content);
+      page.variants[key] = { ...content, requestId };
     } catch (err) {
-      page.status = "error";
-      page.error = err instanceof Error ? err.message : "This page could not be generated.";
+      if (page.variants[key]?.requestId !== requestId) return;
+      page.variants[key] = {
+        ...page.variants[key],
+        status: "error",
+        error: err instanceof Error ? err.message : "This page could not be generated.",
+      };
     }
 
-    if (currentPage() === page) {
+    saveSession();
+    if (currentPage() === page && page.activeKey === key) {
       render();
-      restoreScroll(page);
+      restoreScroll(page.variants[key]);
     }
   }
 
-  function applyContent(page, content) {
-    page.title = content.title;
-    page.markdown = content.markdown;
-    page.html = content.html;
-    page.status = "ready";
-    page.error = "";
-  }
-
-  function showIndex(next) {
+  function showNode(nextId) {
     snapshotScroll();
     hideChip();
-    index = next;
+    currentId = nextId || null;
+    if (currentId) {
+      homeReturnId = currentId;
+      let walk = nodeById(currentId);
+      while (walk?.parentId) {
+        const parent = nodeById(walk.parentId);
+        if (!parent) break;
+        parent.activeChildId = walk.id;
+        walk = parent;
+      }
+    }
     restoring = true;
-    render();
     const page = currentPage();
-    restoreScroll(page);
+    if (page) {
+      const variant = activeVariant(page);
+      if (variant) {
+        settings.length = variant.length || settings.length;
+        settings.model = variant.model || settings.model;
+        settings.effort = variant.effort || "";
+        saveSettings();
+        syncControls();
+      }
+    }
+    render();
+    restoreScroll(activeVariant());
     restoring = false;
+    saveSession();
   }
 
-  function restoreScroll(page) {
-    const y = page ? page.scrollY || 0 : 0;
+  function restoreScroll(variant) {
+    const y = variant && variant.status === "ready" ? variant.scrollY || 0 : 0;
     const apply = () => {
       window.scrollTo(0, y);
       document.documentElement.scrollTop = y;
@@ -180,29 +442,28 @@
 
   function render() {
     const page = currentPage();
-    backBtn.disabled = index < 0;
-    forwardBtn.disabled = index >= pages.length - 1;
+    const variant = activeVariant(page);
+    backBtn.disabled = !page;
+    forwardBtn.disabled = !forwardTarget();
+    regenBtn.disabled = !page || variant?.status === "loading";
+    renderTree();
 
     if (!page) {
       homeEl.hidden = false;
       pageEl.hidden = true;
-      trailEl.hidden = true;
-      trailEl.replaceChildren();
       document.title = "Knowledge Browser";
-      if (!restoring) searchInput.value = searchInput.value;
       return;
     }
 
     homeEl.hidden = true;
     pageEl.hidden = false;
     searchInput.value = page.query;
-    document.title = `${page.title || page.query} · Knowledge Browser`;
-    renderTrail(page);
+    document.title = `${variant?.title || page.query} · Knowledge Browser`;
 
-    if (page.status === "loading") {
+    if (!variant || variant.status === "loading") {
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
-      pageStatus.textContent = `Writing a page for “${page.query}”…`;
+      pageStatus.textContent = loadingLabel(page, variant);
       pageBody.innerHTML = `
         <h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1>
         <div class="loading-line"></div>
@@ -212,37 +473,66 @@
       return;
     }
 
-    if (page.status === "error") {
+    if (variant.status === "error") {
       pageStatus.hidden = false;
       pageStatus.className = "page-status error";
-      pageStatus.textContent = page.error;
-      pageBody.innerHTML = `<h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1><p>The page was not generated. You can go back, or search again after a model key is available on the server.</p>`;
+      pageStatus.textContent = variant.error;
+      pageBody.innerHTML = `<h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1><p>The page was not generated. You can go back, change the settings, or try again.</p>`;
       return;
     }
 
     pageStatus.hidden = true;
-    pageBody.innerHTML = page.html;
+    pageBody.innerHTML = variant.html;
   }
 
-  function renderTrail(page) {
-    const titles = page.trail.concat(page.title || page.query);
-    if (!titles.length) {
-      trailEl.hidden = true;
-      trailEl.replaceChildren();
+  function loadingLabel(page, variant) {
+    const spec = variant || settings;
+    const model = models.find((item) => item.id === spec.model);
+    const effort = spec.effort ? ` · ${spec.effort}` : "";
+    return `Writing a ${spec.length || settings.length} page with ${model?.label || spec.model}${effort}…`;
+  }
+
+  function renderTree() {
+    treeEl.replaceChildren();
+    const roots = nodes.filter((node) => !node.parentId);
+    if (!roots.length) {
+      const empty = document.createElement("p");
+      empty.className = "tree-empty";
+      empty.textContent = "Searches and links branch here.";
+      treeEl.append(empty);
       return;
     }
-    trailEl.hidden = false;
-    trailEl.replaceChildren();
-    titles.forEach((title, i) => {
-      if (i) {
-        const sep = document.createElement("span");
-        sep.setAttribute("aria-hidden", "true");
-        sep.textContent = "›";
-        trailEl.append(sep);
+    const path = new Set();
+    let walk = nodeById(currentId);
+    while (walk) {
+      path.add(walk.id);
+      walk = nodeById(walk.parentId);
+    }
+    roots.forEach((node) => renderTreeNode(node, 0, path));
+    const current = treeEl.querySelector(".is-current");
+    const scroller = treeEl.closest(".side");
+    if (current && scroller) {
+      const top = current.offsetTop;
+      const bottom = top + current.offsetHeight;
+      if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) {
+        scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3);
       }
-      const item = document.createElement("span");
-      item.textContent = title;
-      trailEl.append(item);
+    }
+  }
+
+  function renderTreeNode(node, depth, path) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tree-node";
+    if (node.id === currentId) button.classList.add("is-current");
+    else if (!path.has(node.id)) button.classList.add("is-side");
+    button.style.paddingLeft = `${8 + depth * 14}px`;
+    button.textContent = nodeTitle(node);
+    button.addEventListener("click", () => moveTo(node.id, "push"));
+    treeEl.append(button);
+    node.children.forEach((childId) => {
+      const child = nodeById(childId);
+      if (child) renderTreeNode(child, depth + 1, path);
     });
   }
 
@@ -251,8 +541,8 @@
   }
 
   function updateSelectionChip() {
-    const page = currentPage();
-    if (!page || page.status !== "ready") {
+    const variant = activeVariant();
+    if (!variant || variant.status !== "ready") {
       hideChip();
       return;
     }
@@ -289,17 +579,184 @@
     selectedTerm = "";
   }
 
+  function readSessionId() {
+    const fromUrl = new URL(location.href).searchParams.get("s");
+    if (fromUrl && /^[a-zA-Z0-9_-]{8,64}$/.test(fromUrl)) return fromUrl;
+    return crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  }
+
+  function sessionUrl() {
+    const url = new URL(location.href);
+    url.searchParams.set("s", sessionId);
+    return `${url.pathname}${url.search}`;
+  }
+
+  function writeHistory(mode) {
+    const state = { kb: true, sessionId, currentId };
+    if (mode === "push") history.pushState(state, "", sessionUrl());
+    else history.replaceState(state, "", sessionUrl());
+  }
+
+  function moveTo(nextId, mode) {
+    showNode(nextId);
+    writeHistory(mode);
+  }
+
+  function chainFromPages(saved) {
+    if (!saved || !Array.isArray(saved.pages)) return [];
+    let parentId = null;
+    return saved.pages.map((page, i) => {
+      const id = typeof page.id === "string" ? page.id : `legacy-${i}`;
+      const node = { ...page, id, parentId, children: [], activeChildId: null };
+      parentId = id;
+      return node;
+    }).map((node, i, all) => {
+      const child = all[i + 1];
+      if (child && child.parentId === node.id) {
+        node.children = [child.id];
+        node.activeChildId = child.id;
+      }
+      return node;
+    });
+  }
+
+  function restoreSession() {
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(`kb-session:${sessionId}`) || "null");
+    } catch {
+      saved = null;
+    }
+    if (!saved) return;
+    const rawNodes = Array.isArray(saved.nodes) ? saved.nodes : chainFromPages(saved);
+    if (!rawNodes.length) return;
+    for (const raw of rawNodes) {
+      if (!raw || typeof raw.query !== "string") continue;
+      const trail = Array.isArray(raw.trail) ? raw.trail.filter((item) => typeof item === "string") : [];
+      const variants = {};
+      for (const [key, variant] of Object.entries(raw.variants || {})) {
+        if (!variant || typeof variant !== "object") continue;
+        const spec = {
+          length: variant.length || "medium",
+          model: variant.model || settings.model,
+          effort: variant.effort || "",
+        };
+        if (variant.status === "ready" && typeof variant.markdown === "string") {
+          const ready = {
+            status: "ready",
+            title: variant.title || raw.query,
+            markdown: variant.markdown,
+            html: KnowledgeMarkdown.renderMarkdown(variant.markdown),
+            error: "",
+            scrollY: Number(variant.scrollY) || 0,
+            ...spec,
+          };
+          variants[key] = ready;
+          cache.set(cacheKey(raw.query, trail, spec), ready);
+        } else if (variant.status === "loading" || variant.status === "pending") {
+          variants[key] = {
+            status: "pending",
+            title: raw.query,
+            markdown: "",
+            html: "",
+            error: "",
+            scrollY: 0,
+            ...spec,
+          };
+        }
+      }
+      nodes.push({
+        id: typeof raw.id === "string" ? raw.id : crypto.randomUUID(),
+        parentId: raw.parentId || null,
+        children: Array.isArray(raw.children) ? raw.children.filter((id) => typeof id === "string") : [],
+        activeChildId: raw.activeChildId || null,
+        query: raw.query,
+        trail,
+        variants,
+        activeKey: variants[raw.activeKey] ? raw.activeKey : Object.keys(variants)[0] || "",
+      });
+    }
+    const legacyId = !Array.isArray(saved.nodes) && Number.isInteger(saved.index) && saved.index >= 0
+      ? (saved.pages?.[saved.index]?.id || `legacy-${saved.index}`)
+      : null;
+    currentId = nodeById(saved.currentId) ? saved.currentId : nodeById(legacyId) ? legacyId : null;
+    homeReturnId = currentId;
+    const page = currentPage();
+    const variant = activeVariant(page);
+    if (variant) {
+      settings.length = variant.length || settings.length;
+      settings.model = variant.model || settings.model;
+      settings.effort = variant.effort || "";
+    }
+    if (page && (!variant || variant.status === "pending")) {
+      ensureVariant(page, variant || { ...settings }, false);
+    }
+  }
+
+  function saveSession() {
+    const payload = {
+      id: sessionId,
+      currentId,
+      nodes: nodes.map((page) => ({
+        id: page.id,
+        parentId: page.parentId,
+        children: page.children,
+        activeChildId: page.activeChildId,
+        query: page.query,
+        trail: page.trail,
+        activeKey: page.activeKey,
+        variants: Object.fromEntries(Object.entries(page.variants).map(([key, variant]) => [key, {
+          status: variant.status === "loading" ? "pending" : variant.status,
+          title: variant.title,
+          markdown: variant.markdown,
+          error: variant.error,
+          scrollY: variant.scrollY || 0,
+          length: variant.length,
+          model: variant.model,
+          effort: variant.effort || "",
+        }])),
+      })),
+    };
+    try {
+      localStorage.setItem(`kb-session:${sessionId}`, JSON.stringify(payload));
+    } catch {
+      // A full browser store should not interrupt reading.
+    }
+  }
+
+  async function copySessionLink() {
+    const link = new URL(sessionUrl(), location.origin).href;
+    try {
+      await navigator.clipboard.writeText(link);
+      sessionBtn.textContent = "copied";
+    } catch {
+      sessionBtn.textContent = sessionId;
+      return;
+    }
+    setTimeout(() => {
+      sessionBtn.textContent = sessionId;
+    }, 1200);
+  }
+
   async function loadStatus() {
     try {
       const response = await fetch("/api/status");
       const data = await response.json();
+      if (Array.isArray(data.models) && data.models.length) {
+        models = data.models;
+        if (!models.some((item) => item.id === settings.model)) {
+          settings.model = data.defaultModel || models[0].id;
+        }
+        fillModelSelect();
+        saveSettings();
+      }
       if (!data.ready) {
         statusNote.hidden = false;
-        statusNote.textContent = `No model key is set on this machine. Export ${data.missingEnv || "OPENAI_API_KEY"} and restart the server to generate pages.`;
+        statusNote.textContent = data.message || "The model is not available on this deployment yet.";
       }
     } catch {
       statusNote.hidden = false;
-      statusNote.textContent = "The local server did not answer. Start it with node server.js.";
+      statusNote.textContent = "The server did not answer.";
     }
   }
 })();

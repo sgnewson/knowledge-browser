@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { lengthInstruction } from "./lib/gateway.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -112,7 +113,8 @@ async function handlePage(body, res) {
   }
 
   try {
-    const markdown = await generatePage(config, query, trail);
+    const length = typeof body?.length === "string" ? body.length : "medium";
+    const markdown = await generatePage(config, query, trail, length);
     const title = extractTitle(markdown) || query;
     sendJson(res, 200, { title, markdown, query, trail });
   } catch (err) {
@@ -122,7 +124,7 @@ async function handlePage(body, res) {
   }
 }
 
-async function generatePage(config, query, trail) {
+async function generatePage(config, query, trail, length) {
   const trailText = trail.length ? trail.map((title, i) => `${i + 1}. ${title}`).join("\n") : "(none — this is a new search)";
   const userPrompt = `Write a knowledge-browser page.
 
@@ -131,7 +133,9 @@ Term: ${query}
 Trail of page titles the reader came from, oldest first:
 ${trailText}
 
-Keep the term in the sense implied by that trail.`;
+Keep the term in the sense implied by that trail.
+
+${lengthInstruction(length)}`;
 
   if (config.kind === "anthropic") return generateAnthropic(config, userPrompt);
   if (config.kind === "gemini") return generateGemini(config, userPrompt);
