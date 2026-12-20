@@ -664,44 +664,15 @@
     placed.forEach((item) => {
       const button = document.createElement("button");
       button.type = "button";
-      const node = nodeById(item.id);
-      const wrap = document.createElement("div");
-      wrap.className = "graph-node";
-      wrap.dataset.id = item.id;
-      if (item.id === currentId) wrap.classList.add("is-current");
-      else if (!path.has(item.id)) wrap.classList.add("is-side");
-      wrap.style.gridColumn = String(item.lane);
-      wrap.style.gridRow = String(item.row);
-      const title = document.createElement("button");
-      title.type = "button";
-      title.className = "graph-title";
-      title.textContent = nodeTitle(node);
-      title.addEventListener("click", () => moveTo(item.id, "push"));
-      const sizes = document.createElement("div");
-      sizes.className = "graph-sizes";
-      const activeSize = item.id === currentId ? settings.length : (activeVariant(node)?.length || node.length || "");
-      for (const [id, letter] of [["short", "S"], ["medium", "M"], ["long", "L"]]) {
-        const size = document.createElement("button");
-        size.type = "button";
-        size.className = "graph-size";
-        size.textContent = letter;
-        size.setAttribute("aria-label", id);
-        if (activeSize === id) size.classList.add("is-on");
-        size.addEventListener("click", (event) => {
-          event.stopPropagation();
-          settings.length = id;
-          saveSettings();
-          syncControls();
-          if (item.id !== currentId) moveTo(item.id, "push");
-          settings.length = id;
-          saveSettings();
-          syncControls();
-          applySettingsToCurrent(false);
-        });
-        sizes.append(size);
-      }
-      wrap.append(title, sizes);
-      treeEl.append(wrap);
+      button.className = "graph-node";
+      button.dataset.id = item.id;
+      if (item.id === currentId) button.classList.add("is-current");
+      else if (!path.has(item.id)) button.classList.add("is-side");
+      button.style.gridColumn = String(item.lane);
+      button.style.gridRow = String(item.row);
+      button.textContent = nodeTitle(nodeById(item.id));
+      button.addEventListener("click", () => moveTo(item.id, "push"));
+      treeEl.append(button);
     });
     drawGraphLines(edges);
   }
