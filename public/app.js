@@ -31,6 +31,7 @@
   const effortSelect = document.getElementById("effort-select");
   const regenBtn = document.getElementById("regen-btn");
   const sessionBtn = document.getElementById("session-id");
+  const newSessionBtn = document.getElementById("new-session");
   const lengthButtons = [...document.querySelectorAll("[data-length]")];
 
   const nodes = [];
@@ -54,6 +55,12 @@
   writeHistory("replace");
   sessionBtn.textContent = sessionId;
   sessionBtn.addEventListener("click", copySessionLink);
+  newSessionBtn.addEventListener("click", () => {
+    const next = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+    const url = new URL(location.href);
+    url.searchParams.set("s", next);
+    location.assign(`${url.pathname}${url.search}`);
+  });
 
   searchForm.addEventListener("submit", (event) => {
     event.preventDefault();
