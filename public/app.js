@@ -33,6 +33,7 @@
   const lengthButtons = [...document.querySelectorAll("[data-length]")];
 
   const nodes = [];
+  let columnOrder = [];
   const cache = new Map();
   const sessionId = readSessionId();
   let models = FALLBACK_MODELS;
@@ -53,6 +54,7 @@
   writeHistory("replace");
   sessionBtn.textContent = sessionId;
   sessionBtn.addEventListener("click", copySessionLink);
+  bindHistoryResize();
   newSessionBtn.addEventListener("click", () => {
     const next = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const url = new URL(location.href);
@@ -301,7 +303,11 @@
     if (parent) {
       parent.children.push(page.id);
       parent.activeChildId = page.id;
+      placeChild(page, parent);
+    } else {
+      placeRoot(page);
     }
+    scrollGraphTo = page.id;
     currentId = page.id;
     homeReturnId = page.id;
     writeHistory("push");
@@ -495,8 +501,57 @@
     return `Writing a ${spec.length || settings.length} page with ${model?.label || spec.model}${effort}…`;
   }
 
+  let scrollGraphTo = null;
+
+  function placeRoot(node) {
+    node.columnId = node.id;
+    node.row = 1;
+    if (!columnOrder.includes(node.columnId)) columnOrder.push(node.columnId);
+  }
+
+  function placeChild(node, parent) {
+    const olderSiblings = parent.children.filter((id) => id !== node.id);
+    if (!olderSiblings.length) {
+      node.columnId = parent.columnId;
+      node.row = parent.row + 1;
+    } else {
+      node.columnId = node.id;
+      node.row = parent.row + 1;
+      if (!columnOrder.includes(node.columnId)) columnOrder.push(node.columnId);
+    }
+    columnOrder = columnOrder.filter((id) => id !== node.columnId);
+    columnOrder.push(node.columnId);
+  }
+
+  function backfillLayout() {
+    function visit(node, parent) {
+      if (!node.columnId || !node.row) {
+        if (!parent) placeRoot(node);
+        else {
+          const index = parent.children.indexOf(node.id);
+          if (index <= 0) {
+            node.columnId = parent.columnId;
+            node.row = parent.row + 1;
+          } else {
+            node.columnId = node.id;
+            node.row = parent.row + 1;
+          }
+          if (!columnOrder.includes(node.columnId)) columnOrder.push(node.columnId);
+        }
+      } else if (!columnOrder.includes(node.columnId)) {
+        columnOrder.push(node.columnId);
+      }
+      node.children.forEach((id) => {
+        const child = nodeById(id);
+        if (child) visit(child, node);
+      });
+    }
+    nodes.filter((node) => !node.parentId).forEach((root) => visit(root, null));
+  }
+
   function renderTree() {
     treeEl.replaceChildren();
+    backfillLayout();
     const roots = nodes.filter((node) => !node.parentId);
     if (!roots.length) {
       const empty = document.createElement("p");
@@ -506,41 +561,26 @@
       return;
     }
     const path = pathTo(currentId);
-    const currentRoot = rootOf(currentId);
-    const ordered = [
-      ...roots.filter((node) => node !== currentRoot),
-      ...(currentRoot ? [currentRoot] : roots.slice(-1)),
-    ];
-    const seen = new Set();
-    const columns = [];
-    ordered.forEach((root) => {
-      if (!root || seen.has(root.id)) return;
-      seen.add(root.id);
-      columns.push(layoutHistory(root, path));
-    });
-    let rowOffset = 1;
+    const laneOf = new Map(columnOrder.map((id, index) => [id, index + 1]));
     let maxLane = 1;
     let maxRow = 1;
     const placed = [];
     const edges = [];
-    columns.forEach((column, index) => {
-      if (index) rowOffset += 1;
-      column.nodes.forEach((item) => {
-        placed.push({ ...item, row: item.col + rowOffset });
-        maxLane = Math.max(maxLane, item.lane);
-        maxRow = Math.max(maxRow, item.col + rowOffset);
-      });
-      column.edges.forEach((edge) => {
+    nodes.forEach((node) => {
+      const lane = laneOf.get(node.columnId) || 1;
+      const row = node.row || 1;
+      placed.push({ id: node.id, lane, row });
+      maxLane = Math.max(maxLane, lane);
+      maxRow = Math.max(maxRow, row);
+      const parent = nodeById(node.parentId);
+      if (parent) {
         edges.push({
-          from: edge.from,
-          to: edge.to,
-          fromRow: edge.fromCol + rowOffset,
-          toRow: edge.toCol + rowOffset,
-          fromLane: edge.fromLane,
-          toLane: edge.toLane,
+          from: parent.id,
+          to: node.id,
+          fromLane: laneOf.get(parent.columnId) || 1,
+          toLane: lane,
         });
-      });
-      rowOffset += column.maxCol;
+      }
     });
     treeEl.style.gridTemplateColumns = `repeat(${maxLane}, max-content)`;
     treeEl.style.gridTemplateRows = `repeat(${maxRow}, 2.1rem)`;
@@ -636,11 +676,13 @@
     requestAnimationFrame(() => {
       const scroller = document.getElementById("graph-scroll");
       const current = treeEl.querySelector(".is-current");
-      if (current && scroller) {
-        const left = current.offsetLeft;
-        const right = left + current.offsetWidth;
-        const top = current.offsetTop;
-        const bottom = top + current.offsetHeight;
+      const focus = scrollGraphTo ? treeEl.querySelector(`[data-id="${scrollGraphTo}"]`) : null;
+      scrollGraphTo = null;
+      if (focus && scroller) {
+        const left = focus.offsetLeft;
+        const right = left + focus.offsetWidth;
+        const top = focus.offsetTop;
+        const bottom = top + focus.offsetHeight;
         if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) {
           scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3);
         }
@@ -715,6 +757,33 @@
   function hideChip() {
     chip.hidden = true;
     selectedTerm = "";
+  }
+
+  function bindHistoryResize() {
+    const handle = document.getElementById("history-resize");
+    const stored = localStorage.getItem("kb-history-width");
+    if (stored) document.documentElement.style.setProperty("--history-width", stored);
+    if (!handle) return;
+    let dragging = false;
+    handle.addEventListener("pointerdown", (event) => {
+      dragging = true;
+      handle.setPointerCapture(event.pointerId);
+      document.body.classList.add("is-resizing");
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (!dragging) return;
+      const width = Math.min(Math.max(event.clientX, 140), Math.round(window.innerWidth * 0.55));
+      document.documentElement.style.setProperty("--history-width", `${width}px`);
+    });
+    const stop = () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.classList.remove("is-resizing");
+      const width = getComputedStyle(document.documentElement).getPropertyValue("--history-width").trim();
+      if (width) localStorage.setItem("kb-history-width", width);
+    };
+    handle.addEventListener("pointerup", stop);
+    handle.addEventListener("pointercancel", stop);
   }
 
   function readSessionId() {
@@ -808,6 +877,8 @@
         parentId: raw.parentId || null,
         children: Array.isArray(raw.children) ? raw.children.filter((id) => typeof id === "string") : [],
         activeChildId: raw.activeChildId || null,
+        columnId: raw.columnId || null,
+        row: Number(raw.row) || 0,
         query: raw.query,
         trail,
         variants,
@@ -817,6 +888,7 @@
     const legacyId = !Array.isArray(saved.nodes) && Number.isInteger(saved.index) && saved.index >= 0
       ? (saved.pages?.[saved.index]?.id || `legacy-${saved.index}`)
       : null;
+    if (Array.isArray(saved.columnOrder)) columnOrder = saved.columnOrder.filter((id) => typeof id === "string");
     currentId = nodeById(saved.currentId) ? saved.currentId : nodeById(legacyId) ? legacyId : null;
     homeReturnId = currentId;
     const page = currentPage();
@@ -835,11 +907,14 @@
     const payload = {
       id: sessionId,
       currentId,
+      columnOrder,
       nodes: nodes.map((page) => ({
         id: page.id,
         parentId: page.parentId,
         children: page.children,
         activeChildId: page.activeChildId,
+        columnId: page.columnId,
+        row: page.row,
         query: page.query,
         trail: page.trail,
         activeKey: page.activeKey,

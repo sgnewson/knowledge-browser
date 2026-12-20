@@ -84,7 +84,7 @@ input {
 
 .app {
   display: grid;
-  grid-template-columns: 16rem minmax(0, 1fr) 14.5rem;
+  grid-template-columns: var(--history-width, 16rem) 6px minmax(0, 1fr) 14.5rem;
   min-height: 100dvh;
 }
 
@@ -103,6 +103,21 @@ input {
 
 .side-tools {
   border-left: 1px solid var(--line);
+}
+
+.history-resize {
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.history-resize:hover,
+body.is-resizing .history-resize {
+  background: var(--line);
+}
+
+body.is-resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .history-bar {
@@ -148,7 +163,9 @@ input {
 
 .graph-node {
   z-index: 1;
-  max-width: 11rem;
+  width: max-content;
+  max-width: 14rem;
+  justify-self: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -158,7 +175,7 @@ input {
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 0.8rem;
   line-height: 1.2;
-  text-align: left;
+  text-align: center;
   padding: 5px 9px;
   border-radius: 999px;
   cursor: pointer;
