@@ -99,18 +99,10 @@
   lengthButtons.forEach((button) => {
     button.addEventListener("click", () => {
       if (button.dataset.length === settings.length) return;
-      const nextLength = button.dataset.length;
-      settings.length = nextLength;
+      settings.length = button.dataset.length;
       saveSettings();
       syncControls();
-      const page = currentPage();
-      if (!page) return;
-      const child = page.children.map(nodeById).find((node) => node && node.query.toLowerCase() === page.query.toLowerCase() && (node.length || "medium") === nextLength);
-      if (child) {
-        moveTo(child.id, "push");
-        return;
-      }
-      openPage(page.query, page.trail.slice(), page, nextLength);
+      applySettingsToCurrent(false);
     });
   });
 
@@ -252,9 +244,7 @@
 
   function nodeTitle(node) {
     const variant = node?.variants?.[node.activeKey];
-    const title = variant?.title || node?.query || "Untitled";
-    const size = { short: "S", medium: "M", long: "L" }[node?.length || variant?.length];
-    return size ? `${title} · ${size}` : title;
+    return variant?.title || node?.query || "Untitled";
   }
 
   function forwardTarget() {
@@ -303,7 +293,7 @@
       ? parent.children.map(nodeById)
       : nodes.filter((node) => !node.parentId);
     const length = requestedLength || settings.length || "medium";
-    const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase() && (node.length || "medium") === length);
+    const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase());
     if (existing) {
       if (parent) parent.activeChildId = existing.id;
       moveTo(existing.id, "push");
@@ -504,7 +494,7 @@
     if (page) {
       const variant = activeVariant(page);
       if (variant) {
-        settings.length = page.length || variant.length || settings.length;
+        settings.length = variant.length || page.length || settings.length;
         settings.model = variant.model || settings.model;
         settings.effort = variant.effort || "";
         saveSettings();
@@ -674,15 +664,44 @@
     placed.forEach((item) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "graph-node";
-      button.dataset.id = item.id;
-      if (item.id === currentId) button.classList.add("is-current");
-      else if (!path.has(item.id)) button.classList.add("is-side");
-      button.style.gridColumn = String(item.lane);
-      button.style.gridRow = String(item.row);
-      button.textContent = nodeTitle(nodeById(item.id));
-      button.addEventListener("click", () => moveTo(item.id, "push"));
-      treeEl.append(button);
+      const node = nodeById(item.id);
+      const wrap = document.createElement("div");
+      wrap.className = "graph-node";
+      wrap.dataset.id = item.id;
+      if (item.id === currentId) wrap.classList.add("is-current");
+      else if (!path.has(item.id)) wrap.classList.add("is-side");
+      wrap.style.gridColumn = String(item.lane);
+      wrap.style.gridRow = String(item.row);
+      const title = document.createElement("button");
+      title.type = "button";
+      title.className = "graph-title";
+      title.textContent = nodeTitle(node);
+      title.addEventListener("click", () => moveTo(item.id, "push"));
+      const sizes = document.createElement("div");
+      sizes.className = "graph-sizes";
+      const activeSize = item.id === currentId ? settings.length : (activeVariant(node)?.length || node.length || "");
+      for (const [id, letter] of [["short", "S"], ["medium", "M"], ["long", "L"]]) {
+        const size = document.createElement("button");
+        size.type = "button";
+        size.className = "graph-size";
+        size.textContent = letter;
+        size.setAttribute("aria-label", id);
+        if (activeSize === id) size.classList.add("is-on");
+        size.addEventListener("click", (event) => {
+          event.stopPropagation();
+          settings.length = id;
+          saveSettings();
+          syncControls();
+          if (item.id !== currentId) moveTo(item.id, "push");
+          settings.length = id;
+          saveSettings();
+          syncControls();
+          applySettingsToCurrent(false);
+        });
+        sizes.append(size);
+      }
+      wrap.append(title, sizes);
+      treeEl.append(wrap);
     });
     drawGraphLines(edges);
   }
@@ -710,6 +729,36 @@
         - Math.abs((axis === "row" ? b.lane : b.row) - (axis === "row" ? here.lane : here.row));
     });
     return options[0]?.id || null;
+  }
+
+  function collapseSizeNodes() {
+    const extras = nodes.filter((node) => {
+      const parent = nodeById(node.parentId);
+      return parent && parent.query.toLowerCase() === node.query.toLowerCase();
+    }).sort((a, b) => (b.row || 0) - (a.row || 0));
+    if (!extras.length) return;
+    for (const extra of extras) {
+      const parent = nodeById(extra.parentId);
+      if (!parent) continue;
+      parent.variants = { ...extra.variants, ...parent.variants };
+      if (currentId === extra.id) {
+        currentId = parent.id;
+        parent.activeKey = extra.activeKey || parent.activeKey;
+      }
+      for (const childId of extra.children) {
+        const child = nodeById(childId);
+        if (!child || child.query.toLowerCase() === extra.query.toLowerCase()) continue;
+        child.parentId = parent.id;
+        if (!parent.children.includes(childId)) parent.children.push(childId);
+      }
+      parent.children = parent.children.filter((id) => id !== extra.id && nodeById(id));
+      if (parent.activeChildId === extra.id) parent.activeChildId = parent.children[0] || null;
+      const index = nodes.indexOf(extra);
+      if (index >= 0) nodes.splice(index, 1);
+    }
+    const used = new Set(nodes.map((node) => node.columnId));
+    columnOrder = columnOrder.filter((id) => used.has(id));
+    saveSession();
   }
 
   function pathTo(id) {
@@ -1020,10 +1069,11 @@
     if (Array.isArray(saved.columnOrder)) columnOrder = saved.columnOrder.filter((id) => typeof id === "string");
     currentId = nodeById(saved.currentId) ? saved.currentId : nodeById(legacyId) ? legacyId : null;
     homeReturnId = currentId;
+    collapseSizeNodes();
     const page = currentPage();
     const variant = activeVariant(page);
     if (page || variant) {
-      settings.length = page?.length || variant?.length || settings.length;
+      settings.length = variant?.length || page?.length || settings.length;
       settings.model = variant?.model || settings.model;
       settings.effort = variant?.effort || "";
     }
