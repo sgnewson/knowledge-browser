@@ -102,6 +102,8 @@ input {
 }
 
 .side-tools {
+  display: flex;
+  flex-direction: column;
   border-left: 1px solid var(--line);
 }
 
@@ -515,8 +517,9 @@ body.is-resizing {
 }
 
 .side-tools .session-id {
-  margin: 18px 0 0;
-  text-align: left;
+  margin: auto 0 0;
+  align-self: center;
+  text-align: center;
 }
 
 .trail {
