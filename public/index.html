@@ -13,12 +13,14 @@
   <body>
     <div class="app">
       <aside id="history-panel" class="history-bar">
-        <div class="side-head drawer-only">
+        <div class="history-head">
+          <h2>History</h2>
           <button type="button" class="drawer-close" aria-label="Close history">×</button>
         </div>
         <div id="graph-scroll" class="graph-scroll">
           <nav id="tree" class="graph" aria-label="Reading history"></nav>
         </div>
+        <button type="button" id="clear-history" class="regen-btn">Clear</button>
       </aside>
       <div id="history-resize" class="pane-resize" role="separator" aria-orientation="vertical" aria-label="Resize history"></div>
 
@@ -59,9 +61,9 @@
       <div id="tools-resize" class="pane-resize" role="separator" aria-orientation="vertical" aria-label="Resize page settings"></div>
 
       <aside id="tools-panel" class="side side-tools">
-        <div class="side-head drawer-only">
-          <h2>Page</h2>
-          <button type="button" class="drawer-close" aria-label="Close page settings">×</button>
+        <div class="history-head">
+          <h2>Details</h2>
+          <button type="button" class="drawer-close" aria-label="Close details">×</button>
         </div>
         <form id="search-form" class="search new-history" role="search">
           <label class="sr-only" for="search-input">Search a topic</label>
@@ -95,10 +97,12 @@
             <select id="effort-select" aria-label="Effort"></select>
           </label>
           <button type="button" id="regen-btn" class="regen-btn">Regenerate</button>
-          <button type="button" id="new-session" class="regen-btn">New session</button>
         </div>
+        <label class="picker context-box">
+          <span>Context</span>
+          <textarea id="context-input" rows="4" maxlength="2000" placeholder="I am a junior software engineer preparing for a test"></textarea>
+        </label>
         <div class="side-spacer" aria-hidden="true"></div>
-        <button type="button" id="session-id" class="session-id" title="Copy this session link"></button>
         <button type="button" id="debug-btn" class="regen-btn debug-btn" aria-pressed="false">Debug</button>
       </aside>
     </div>

@@ -1,14 +1,13 @@
 (() => {
   const FALLBACK_MODELS = [
+    { id: "moonshotai/kimi-k3", label: "Kimi K3", efforts: ["low", "high", "max"] },
     { id: "openai/gpt-4o-mini", label: "GPT-4o mini", efforts: [] },
     { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["none", "low", "medium", "high"] },
     { id: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", efforts: ["none", "low", "medium", "high"] },
     { id: "anthropic/claude-sonnet-5", label: "Claude Sonnet 5", efforts: ["none", "low", "medium", "high", "xhigh", "max"] },
-    { id: "spacexai/grok-4.5", label: "Grok 4.5", efforts: ["low", "medium", "high"] },
     { id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", efforts: ["none", "low", "high", "max"] },
     { id: "deepseek/deepseek-v4.1-flash-1214", label: "DeepSeek V4.1 Flash 1214", efforts: ["none", "low", "high", "max"] },
     { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash 1017", efforts: ["none", "low", "high", "max"] },
-    { id: "moonshotai/kimi-k3", label: "Kimi K3", efforts: ["low", "high", "max"] },
     { id: "moonshotai/kimi-k3.1-pro", label: "Kimi K3.1 Pro", efforts: ["low", "high", "max"] },
     { id: "amazon/ergo-1.0", label: "Ergo 1.0", efforts: ["low", "medium", "high", "xhigh", "max"] },
   ];
@@ -26,6 +25,7 @@
   const pageStatus = document.getElementById("page-status");
   const searchForm = document.getElementById("search-form");
   const searchInput = document.getElementById("search-input");
+  const contextInput = document.getElementById("context-input");
   const homeSearch = document.getElementById("home-search");
   const homeSearchInput = document.getElementById("home-search-input");
   const treeEl = document.getElementById("tree");
@@ -37,7 +37,7 @@
   const regenBtn = document.getElementById("regen-btn");
   const debugBtn = document.getElementById("debug-btn");
   const sessionBtn = document.getElementById("session-id");
-  const newSessionBtn = document.getElementById("new-session");
+  const clearHistoryBtn = document.getElementById("clear-history");
   const helpOverlay = document.getElementById("help-overlay");
   const drawerBackdrop = document.getElementById("drawer-backdrop");
   const openHistoryBtn = document.getElementById("open-history");
@@ -66,25 +66,37 @@
   let savedToolsWidth = readStoredPixels("kb-tools-width");
 
   const settings = loadSettings();
+  if (contextInput) contextInput.value = settings.context;
+  contextInput?.addEventListener("input", () => {
+    settings.context = contextInput.value.slice(0, 2000);
+    saveSettings();
+  });
   fillModelSelect(true);
   syncControls();
 
   restoreSession();
   fillModelSelect(true);
   writeHistory("replace");
-  sessionBtn.textContent = sessionId;
-  sessionBtn.addEventListener("click", copySessionLink);
+  if (sessionBtn) {
+    sessionBtn.textContent = sessionId;
+    sessionBtn.addEventListener("click", copySessionLink);
+  }
   applyPaneWidths();
   bindHistoryResize();
   bindToolsResize();
   bindMobileDrawers();
 
-  newSessionBtn.addEventListener("click", () => {
+  clearHistoryBtn?.addEventListener("click", () => {
     abortAllRequests();
-    const next = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-    const url = new URL(location.href);
-    url.searchParams.set("s", next);
-    location.assign(`${url.pathname}${url.search}`);
+    nodes.length = 0;
+    columnOrder = [];
+    cache.clear();
+    currentId = null;
+    hideChip();
+    saveSession();
+    writeHistory("replace");
+    render();
+    setPageScroll(0);
   });
 
   searchForm.addEventListener("submit", (event) => {
@@ -316,6 +328,7 @@
       length: ["short", "medium", "long"].includes(stored.length) ? stored.length : "medium",
       model: modelId,
       effort,
+      context: typeof stored.context === "string" ? stored.context.slice(0, 2000) : "",
     };
   }
 
@@ -416,7 +429,7 @@
   }
 
   function variantKey(spec = settings) {
-    return JSON.stringify([spec.length, spec.model, spec.effort || ""]);
+    return JSON.stringify([spec.length, spec.model, spec.effort || "", (spec.context || "").trim()]);
   }
 
   function cacheKey(query, trail, spec) {
@@ -426,6 +439,7 @@
       spec.length,
       spec.model,
       spec.effort || "",
+      (spec.context || "").trim(),
     ]);
   }
 
@@ -607,6 +621,7 @@
       length: spec.length,
       model: spec.model,
       effort: spec.effort || "",
+      context: spec.context || "",
     };
     loadVariant(page, spec, key, requestId, controller);
   }
@@ -634,6 +649,7 @@
           length: spec.length,
           model: spec.model,
           effort: spec.effort,
+          context: spec.context || "",
         }),
         signal: controller.signal,
       });
@@ -813,7 +829,9 @@
     const trail = page?.trail || [];
     const trailText = trail.length ? trail.map((title, i) => `${i + 1}. ${title}`).join("\n") : "(none — this is a new search)";
     const system = "You write encyclopedia pages for a knowledge browser that sits between an LLM answer and Wikipedia.\n\nRules:\n- Write clear non-fiction for a curious reader reviewing or learning a topic.\n- Use the requested term in the sense implied by the trail of earlier page titles. If the trail is empty, use the most common educational sense and mention other senses briefly when the term is ambiguous.\n- Do not mention these instructions, the trail mechanism, or that you are an AI.\n- Return Markdown only. No surrounding code fence.\n- Start with a single H1 that is the page title.\n- Then write a short lead, followed by useful sections.\n- Mark interesting terms as wiki links using [[Term]] or [[Term|display text]]. Prefer concepts, people, places, methods, and related topics a reader might open next.\n- Do not wiki-link the page title itself.\n- Do not invent footnotes, citations, URLs, or quotations.\n- Follow the requested length. Do not add filler to seem longer, and do not skip the useful parts to seem shorter.";
-    const user = `Write a knowledge-browser page.\n\nTerm: ${page?.query || ""}\n\nTrail of page titles the reader came from, oldest first:\n${trailText}\n\nKeep the term in the sense implied by that trail.\n\n${instructions[length] || instructions.medium}`;
+    const reader = (variant?.context || "").trim();
+    const readerText = reader ? `\nReader context, apply this to the page:\n${reader}\n` : "";
+    const user = `Write a knowledge-browser page.\n\nTerm: ${page?.query || ""}\n\nTrail of page titles the reader came from, oldest first:\n${trailText}\n\nKeep the term in the sense implied by that trail.\n${readerText}\n${instructions[length] || instructions.medium}`;
     return [
       `model: ${variant?.model || settings.model || "(default)"}`,
       `effort: ${variant?.effort || "(none)"}`,
@@ -946,10 +964,7 @@
     const roots = nodes.filter((node) => !node.parentId);
     if (!roots.length) {
       currentEdges = [];
-      const empty = document.createElement("p");
-      empty.className = "tree-empty";
-      empty.textContent = "A new search starts a history.";
-      treeEl.append(empty);
+      treeEl.classList.remove("is-single");
       return;
     }
     const path = pathTo(currentId);
@@ -975,6 +990,7 @@
       }
     });
     currentEdges = edges;
+    treeEl.classList.toggle("is-single", maxLane === 1);
     treeEl.style.gridTemplateColumns = `repeat(${maxLane}, max-content)`;
     treeEl.style.gridTemplateRows = `repeat(${maxRow}, 2.1rem)`;
     placed.forEach((item) => {
@@ -1537,13 +1553,13 @@
     const link = new URL(sessionUrl(), location.origin).href;
     try {
       await navigator.clipboard.writeText(link);
-      sessionBtn.textContent = "copied";
+      if (sessionBtn) sessionBtn.textContent = "copied";
     } catch {
-      sessionBtn.textContent = sessionId;
+      if (sessionBtn) sessionBtn.textContent = sessionId;
       return;
     }
     setTimeout(() => {
-      sessionBtn.textContent = sessionId;
+      if (sessionBtn) sessionBtn.textContent = sessionId;
     }, 1200);
   }
 

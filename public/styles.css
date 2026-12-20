@@ -160,6 +160,24 @@ body.is-resizing {
   overflow: hidden;
 }
 
+.history-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+}
+
+.history-head .drawer-close {
+  position: absolute;
+  right: 0;
+}
+
+.history-bar #clear-history {
+  align-self: center;
+  margin-top: 8px;
+}
+
 .graph-scroll {
   flex: 1;
   min-width: 0;
@@ -175,6 +193,12 @@ body.is-resizing {
   min-height: 36px;
   min-width: min-content;
   padding: 2px 8px 6px 2px;
+}
+
+.graph.is-single {
+  width: 100%;
+  min-width: 0;
+  justify-content: center;
 }
 
 .graph-node {
@@ -468,6 +492,28 @@ body.is-resizing {
   width: 100%;
   max-width: none;
   min-height: 42px;
+}
+
+.context-box {
+  width: 100%;
+  margin-top: 18px;
+}
+
+.context-box textarea {
+  width: 100%;
+  min-height: 5.5rem;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper-2);
+  color: var(--ink);
+  padding: 10px 12px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.92rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.4;
 }
 
 .side-tools .regen-btn {

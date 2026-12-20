@@ -16,6 +16,7 @@ import {
   gatewayStatus,
   generatePage as generateGatewayPage,
   parsePageRequest,
+  readerContext,
   stripFence,
 } from "./lib/gateway.js";
 
@@ -210,6 +211,7 @@ async function handlePage(body, res) {
     query,
     trail,
     length,
+    context: readerContext(body?.context),
     model,
     effort,
     maxTokens: LENGTHS[length]?.maxTokens,
@@ -234,12 +236,13 @@ async function handlePage(body, res) {
         query,
         trail,
         length,
+        context: readerContext(body?.context),
         onDelta: (text) => sendEvent({ type: "delta", text }),
         signal: abortController.signal,
       });
     } else {
       markdown = await generateLocalPage(
-        { ...config, model, effort },
+        { ...config, model, effort, context: readerContext(body?.context) },
         query,
         trail,
         length,
@@ -277,7 +280,7 @@ async function handlePage(body, res) {
 
 async function generateLocalPage(config, query, trail, length, onDelta, signal) {
   const lengthInfo = LENGTHS[length] || LENGTHS[DEFAULT_LENGTH];
-  const userPrompt = buildUserPrompt(query, trail, length);
+  const userPrompt = buildUserPrompt(query, trail, length, config.context);
   const combinedSignal = combineSignals(lengthInfo.timeoutMs, signal);
 
   if (config.kind === "anthropic") {
