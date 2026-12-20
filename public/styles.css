@@ -84,7 +84,7 @@ input {
 
 .app {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 14.5rem;
+  grid-template-columns: 16rem minmax(0, 1fr) 14.5rem;
   min-height: 100dvh;
 }
 
@@ -110,13 +110,14 @@ input {
   top: 0;
   z-index: 20;
   display: flex;
-  align-items: stretch;
+  flex-direction: column;
   gap: 8px;
-  min-height: 52px;
-  max-height: 9.5rem;
-  padding: 8px 10px 8px 12px;
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--paper) 92%, var(--chrome-mix));
+  height: 100dvh;
+  min-height: 0;
+  padding: calc(14px + env(safe-area-inset-top)) 10px 16px 12px;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 94%, var(--chrome-mix));
+  overflow: hidden;
 }
 
 .history-bar .nav-buttons {
@@ -212,7 +213,8 @@ input {
   width: 100%;
 }
 
-.side h2 {
+.side h2,
+.history-bar h2 {
   margin: 0;
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 0.72rem;

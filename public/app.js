@@ -522,30 +522,32 @@
       seen.add(root.id);
       columns.push(layoutHistory(root, path));
     });
-    let colOffset = 1;
+    let rowOffset = 1;
     let maxLane = 1;
+    let maxRow = 1;
     const placed = [];
     const edges = [];
     columns.forEach((column, index) => {
-      if (index) colOffset += 1;
+      if (index) rowOffset += 1;
       column.nodes.forEach((item) => {
-        placed.push({ ...item, col: item.col + colOffset });
+        placed.push({ ...item, row: item.col + rowOffset });
         maxLane = Math.max(maxLane, item.lane);
+        maxRow = Math.max(maxRow, item.col + rowOffset);
       });
       column.edges.forEach((edge) => {
         edges.push({
           from: edge.from,
           to: edge.to,
-          fromCol: edge.fromCol + colOffset,
-          toCol: edge.toCol + colOffset,
+          fromRow: edge.fromCol + rowOffset,
+          toRow: edge.toCol + rowOffset,
           fromLane: edge.fromLane,
           toLane: edge.toLane,
         });
       });
-      colOffset += column.maxCol;
+      rowOffset += column.maxCol;
     });
-    treeEl.style.gridTemplateColumns = `repeat(${Math.max(colOffset, 1)}, max-content)`;
-    treeEl.style.gridTemplateRows = `repeat(${maxLane}, 2rem)`;
+    treeEl.style.gridTemplateColumns = `repeat(${maxLane}, max-content)`;
+    treeEl.style.gridTemplateRows = `repeat(${maxRow}, 2.1rem)`;
     placed.forEach((item) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -553,8 +555,8 @@
       button.dataset.id = item.id;
       if (item.id === currentId) button.classList.add("is-current");
       else if (!path.has(item.id)) button.classList.add("is-side");
-      button.style.gridColumn = String(item.col);
-      button.style.gridRow = String(item.lane);
+      button.style.gridColumn = String(item.lane);
+      button.style.gridRow = String(item.row);
       button.textContent = nodeTitle(nodeById(item.id));
       button.addEventListener("click", () => moveTo(item.id, "push"));
       treeEl.append(button);
@@ -616,8 +618,13 @@
       if (current && scroller) {
         const left = current.offsetLeft;
         const right = left + current.offsetWidth;
+        const top = current.offsetTop;
+        const bottom = top + current.offsetHeight;
+        if (top < scroller.scrollTop || bottom > scroller.scrollTop + scroller.clientHeight) {
+          scroller.scrollTop = Math.max(0, top - scroller.clientHeight / 3);
+        }
         if (left < scroller.scrollLeft || right > scroller.scrollLeft + scroller.clientWidth) {
-          scroller.scrollLeft = Math.max(0, right - scroller.clientWidth + 24);
+          scroller.scrollLeft = Math.max(0, left - 12);
         }
       }
       treeEl.querySelector(".graph-lines")?.remove();
@@ -631,15 +638,15 @@
         if (!from || !to) return;
         const a = from.getBoundingClientRect();
         const b = to.getBoundingClientRect();
-        const x1 = a.right - bounds.left;
-        const y1 = a.top + a.height / 2 - bounds.top;
-        const x2 = b.left - bounds.left;
-        const y2 = b.top + b.height / 2 - bounds.top;
+        const x1 = a.left + a.width / 2 - bounds.left;
+        const y1 = a.bottom - bounds.top;
+        const x2 = b.left + b.width / 2 - bounds.left;
+        const y2 = b.top - bounds.top;
         const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-        const mid = x1 + Math.max(8, (x2 - x1) / 2);
+        const mid = y1 + Math.max(6, (y2 - y1) / 2);
         path.setAttribute("d", edge.fromLane === edge.toLane
-          ? `M ${x1} ${y1} H ${x2}`
-          : `M ${x1} ${y1} H ${mid} V ${y2} H ${x2}`);
+          ? `M ${x1} ${y1} V ${y2}`
+          : `M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`);
         svg.append(path);
       });
       treeEl.prepend(svg);

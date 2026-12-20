@@ -12,21 +12,24 @@
   </head>
   <body>
     <div class="app">
-      <div class="center">
-      <div class="history-bar">
-        <div class="nav-buttons">
-          <button type="button" id="back-btn" class="icon-btn" aria-label="Back to parent" disabled>
-            <span aria-hidden="true">←</span>
-          </button>
-          <button type="button" id="forward-btn" class="icon-btn" aria-label="Forward to last branch" disabled>
-            <span aria-hidden="true">→</span>
-          </button>
+      <aside class="history-bar">
+        <div class="side-head">
+          <h2>History</h2>
+          <div class="nav-buttons">
+            <button type="button" id="back-btn" class="icon-btn" aria-label="Back to parent" disabled>
+              <span aria-hidden="true">←</span>
+            </button>
+            <button type="button" id="forward-btn" class="icon-btn" aria-label="Forward to last branch" disabled>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
         </div>
         <div id="graph-scroll" class="graph-scroll">
           <nav id="tree" class="graph" aria-label="Reading history"></nav>
         </div>
-      </div>
+      </aside>
 
+      <div class="center">
       <main id="main">
         <section id="home" class="home">
           <p class="eyebrow">Knowledge Browser</p>
