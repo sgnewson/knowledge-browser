@@ -21,8 +21,6 @@
   const pageStatus = document.getElementById("page-status");
   const searchForm = document.getElementById("search-form");
   const searchInput = document.getElementById("search-input");
-  const backBtn = document.getElementById("back-btn");
-  const forwardBtn = document.getElementById("forward-btn");
   const treeEl = document.getElementById("tree");
   const statusNote = document.getElementById("status-note");
   const chip = document.getElementById("selection-chip");
@@ -69,22 +67,22 @@
     openPage(query, [], null);
   });
 
-  backBtn.addEventListener("click", () => {
-    const page = currentPage();
-    if (!page) return;
-    moveTo(page.parentId || null, "push");
-  });
-
-  forwardBtn.addEventListener("click", () => {
-    const next = forwardTarget();
-    if (!next) return;
-    moveTo(next, "push");
-  });
-
   window.addEventListener("popstate", (event) => {
     if (!event.state || event.state.sessionId !== sessionId) return;
     showNode(event.state.currentId || null);
     saveSession();
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!"hjkl".includes(event.key)) return;
+    const field = document.activeElement;
+    const tag = field?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || field?.isContentEditable) return;
+    const next = graphNeighbor(event.key);
+    if (!next) return;
+    event.preventDefault();
+    moveTo(next, "push");
   });
 
   lengthButtons.forEach((button) => {
@@ -450,8 +448,6 @@
   function render() {
     const page = currentPage();
     const variant = activeVariant(page);
-    backBtn.disabled = !page;
-    forwardBtn.disabled = !forwardTarget();
     regenBtn.disabled = !page || variant?.status === "loading";
     renderTree();
 
@@ -562,6 +558,31 @@
       treeEl.append(button);
     });
     drawGraphLines(edges);
+  }
+
+  function graphNeighbor(key) {
+    const spots = [...treeEl.querySelectorAll(".graph-node")].map((el) => ({
+      id: el.dataset.id,
+      row: Number(el.style.gridRow),
+      lane: Number(el.style.gridColumn),
+    }));
+    if (!spots.length) return null;
+    const here = spots.find((spot) => spot.id === currentId);
+    if (!here) {
+      if (key === "k" || key === "h") return null;
+      return spots.slice().sort((a, b) => a.row - b.row || a.lane - b.lane)[0].id;
+    }
+    const toward = key === "j" || key === "l" ? 1 : -1;
+    const axis = key === "j" || key === "k" ? "row" : "lane";
+    const options = spots.filter((spot) => spot.id !== here.id && (axis === "row" ? spot.row - here.row : spot.lane - here.lane) * toward > 0);
+    options.sort((a, b) => {
+      const primary = Math.abs((axis === "row" ? a.row : a.lane) - (axis === "row" ? here.row : here.lane))
+        - Math.abs((axis === "row" ? b.row : b.lane) - (axis === "row" ? here.row : here.lane));
+      if (primary) return primary;
+      return Math.abs((axis === "row" ? a.lane : a.row) - (axis === "row" ? here.lane : here.row))
+        - Math.abs((axis === "row" ? b.lane : b.row) - (axis === "row" ? here.lane : here.row));
+    });
+    return options[0]?.id || null;
   }
 
   function pathTo(id) {
