@@ -13,6 +13,12 @@
     { id: "amazon/ergo-1.0", label: "Ergo 1.0", efforts: ["low", "medium", "high", "xhigh", "max"] },
   ];
 
+  const MIN_HISTORY_WIDTH = 140;
+  const DEFAULT_HISTORY_WIDTH = 256;
+  const MIN_TOOLS_WIDTH = 180;
+  const DEFAULT_TOOLS_WIDTH = 232;
+  const MIN_CENTER_BUDGET = 280;
+
   const centerEl = document.querySelector(".center");
   const homeEl = document.getElementById("home");
   const pageEl = document.getElementById("page");
@@ -54,6 +60,9 @@
   let syncingControls = false;
   let requestSeq = 0;
 
+  let savedHistoryWidth = readStoredPixels("kb-history-width");
+  let savedToolsWidth = readStoredPixels("kb-tools-width");
+
   const settings = loadSettings();
   fillModelSelect(true);
   syncControls();
@@ -63,6 +72,7 @@
   writeHistory("replace");
   sessionBtn.textContent = sessionId;
   sessionBtn.addEventListener("click", copySessionLink);
+  applyPaneWidths();
   bindHistoryResize();
   bindToolsResize();
   bindMobileDrawers();
@@ -254,6 +264,7 @@
   centerEl?.addEventListener("scroll", onPageScroll, { passive: true });
   window.addEventListener("resize", () => {
     hideChip();
+    applyPaneWidths();
     scheduleGraphLines(false);
   });
 
@@ -452,6 +463,26 @@
     }
   }
 
+  function abortPage(page) {
+    if (!page) return;
+    for (const [key, variant] of Object.entries(page.variants)) {
+      if (variant && (variant.status === "loading" || variant.status === "streaming")) {
+        abortVariant(page, key, false);
+        page.variants[key] = {
+          status: "pending",
+          title: page.query,
+          markdown: "",
+          html: "",
+          error: "",
+          scrollY: 0,
+          length: variant.length || page.length || "medium",
+          model: variant.model || settings.model,
+          effort: variant.effort || "",
+        };
+      }
+    }
+  }
+
   function abortAllRequests() {
     for (const controller of inFlight.values()) {
       controller.abort();
@@ -499,6 +530,7 @@
     } else {
       placeRoot(page);
     }
+    if (currentId) abortPage(currentPage());
     currentId = page.id;
     writeHistory("push");
     ensureVariant(page, spec, false);
@@ -695,9 +727,13 @@
   }
 
   function showNode(nextId) {
+    const targetId = nextId || null;
     snapshotScroll();
     hideChip();
-    currentId = nextId || null;
+    if (currentId && currentId !== targetId) {
+      abortPage(currentPage());
+    }
+    currentId = targetId;
     if (currentId) {
       let walk = nodeById(currentId);
       while (walk?.parentId) {
@@ -1130,62 +1166,133 @@
     }, { passive: true });
   }
 
-  function bindHistoryResize() {
-    const handle = document.getElementById("history-resize");
-    const stored = localStorage.getItem("kb-history-width");
-    if (stored) document.documentElement.style.setProperty("--history-width", stored);
+  function readStoredPixels(key) {
+    try {
+      const raw = localStorage.getItem(key) || "";
+      const match = raw.trim().match(/^(\d+(?:\.\d+)?)px$/);
+      return match ? Math.round(Number(match[1])) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeStoredPixels(key, px) {
+    try {
+      localStorage.setItem(key, `${Math.round(px)}px`);
+    } catch {
+      // Storage unavailable.
+    }
+  }
+
+  function applyPaneWidths() {
+    if (!desktopQuery.matches || !window.innerWidth) return;
+    const vw = window.innerWidth;
+    const maxH = Math.max(MIN_HISTORY_WIDTH, Math.round(vw * 0.55));
+    const maxT = Math.max(MIN_TOOLS_WIDTH, Math.round(vw * 0.45));
+    let h = savedHistoryWidth != null
+      ? Math.min(Math.max(savedHistoryWidth, MIN_HISTORY_WIDTH), maxH)
+      : DEFAULT_HISTORY_WIDTH;
+    let t = savedToolsWidth != null
+      ? Math.min(Math.max(savedToolsWidth, MIN_TOOLS_WIDTH), maxT)
+      : DEFAULT_TOOLS_WIDTH;
+    const budget = Math.max(MIN_HISTORY_WIDTH + MIN_TOOLS_WIDTH, vw - MIN_CENTER_BUDGET);
+
+    if (h + t > budget) {
+      if (savedHistoryWidth != null && savedToolsWidth == null && MIN_HISTORY_WIDTH + t <= budget) {
+        h = Math.max(MIN_HISTORY_WIDTH, budget - t);
+      } else if (savedToolsWidth != null && savedHistoryWidth == null && h + MIN_TOOLS_WIDTH <= budget) {
+        t = Math.max(MIN_TOOLS_WIDTH, budget - h);
+      } else {
+        const slackH = h - MIN_HISTORY_WIDTH;
+        const slackT = t - MIN_TOOLS_WIDTH;
+        const totalSlack = slackH + slackT;
+        const allowedSlack = Math.max(0, budget - MIN_HISTORY_WIDTH - MIN_TOOLS_WIDTH);
+        if (totalSlack > 0) {
+          const ratio = allowedSlack / totalSlack;
+          h = Math.round(MIN_HISTORY_WIDTH + slackH * ratio);
+          t = Math.max(MIN_TOOLS_WIDTH, budget - h);
+        } else {
+          h = MIN_HISTORY_WIDTH;
+          t = MIN_TOOLS_WIDTH;
+        }
+      }
+    }
+
+    if (savedHistoryWidth != null || h !== DEFAULT_HISTORY_WIDTH) {
+      document.documentElement.style.setProperty("--history-width", `${h}px`);
+    } else {
+      document.documentElement.style.removeProperty?.("--history-width");
+    }
+    if (savedToolsWidth != null || t !== DEFAULT_TOOLS_WIDTH) {
+      document.documentElement.style.setProperty("--tools-width", `${t}px`);
+    } else {
+      document.documentElement.style.removeProperty?.("--tools-width");
+    }
+  }
+
+  function bindPaneResize(handleId, onMove, onSave) {
+    const handle = document.getElementById(handleId);
     if (!handle) return;
     let dragging = false;
     handle.addEventListener("pointerdown", (event) => {
       dragging = true;
       handle.setPointerCapture(event.pointerId);
+      handle.classList.add("is-active");
       document.body.classList.add("is-resizing");
     });
     handle.addEventListener("pointermove", (event) => {
       if (!dragging) return;
-      const width = Math.min(Math.max(event.clientX, 140), Math.round(window.innerWidth * 0.55));
-      document.documentElement.style.setProperty("--history-width", `${width}px`);
-      scheduleGraphLines(false);
+      onMove(event);
     });
     const stop = () => {
       if (!dragging) return;
       dragging = false;
+      handle.classList.remove("is-active");
       document.body.classList.remove("is-resizing");
-      const width = getComputedStyle(document.documentElement).getPropertyValue("--history-width").trim();
-      if (width) localStorage.setItem("kb-history-width", width);
-      scheduleGraphLines(false);
+      onSave();
     };
     handle.addEventListener("pointerup", stop);
     handle.addEventListener("pointercancel", stop);
   }
 
+  function bindHistoryResize() {
+    bindPaneResize(
+      "history-resize",
+      (event) => {
+        const tools = document.getElementById("tools-panel")?.getBoundingClientRect().width || DEFAULT_TOOLS_WIDTH;
+        const max = Math.max(
+          MIN_HISTORY_WIDTH,
+          Math.min(Math.round(window.innerWidth * 0.55), Math.floor(window.innerWidth - tools - MIN_CENTER_BUDGET)),
+        );
+        const width = Math.min(Math.max(Math.round(event.clientX), MIN_HISTORY_WIDTH), max);
+        savedHistoryWidth = width;
+        document.documentElement.style.setProperty("--history-width", `${width}px`);
+        scheduleGraphLines(false);
+      },
+      () => {
+        if (savedHistoryWidth != null) writeStoredPixels("kb-history-width", savedHistoryWidth);
+        scheduleGraphLines(false);
+      },
+    );
+  }
+
   function bindToolsResize() {
-    const handle = document.getElementById("tools-resize");
-    const stored = localStorage.getItem("kb-tools-width");
-    if (stored) document.documentElement.style.setProperty("--tools-width", stored);
-    if (!handle) return;
-    let dragging = false;
-    handle.addEventListener("pointerdown", (event) => {
-      dragging = true;
-      handle.setPointerCapture(event.pointerId);
-      document.body.classList.add("is-resizing");
-    });
-    handle.addEventListener("pointermove", (event) => {
-      if (!dragging) return;
-      const history = document.getElementById("history-panel")?.getBoundingClientRect().width || 0;
-      const max = Math.max(180, window.innerWidth - history - 280);
-      const width = Math.min(Math.max(window.innerWidth - event.clientX, 180), Math.min(max, Math.round(window.innerWidth * 0.45)));
-      document.documentElement.style.setProperty("--tools-width", `${width}px`);
-    });
-    const stop = () => {
-      if (!dragging) return;
-      dragging = false;
-      document.body.classList.remove("is-resizing");
-      const width = getComputedStyle(document.documentElement).getPropertyValue("--tools-width").trim();
-      if (width) localStorage.setItem("kb-tools-width", width);
-    };
-    handle.addEventListener("pointerup", stop);
-    handle.addEventListener("pointercancel", stop);
+    bindPaneResize(
+      "tools-resize",
+      (event) => {
+        const history = document.getElementById("history-panel")?.getBoundingClientRect().width || DEFAULT_HISTORY_WIDTH;
+        const max = Math.max(
+          MIN_TOOLS_WIDTH,
+          Math.min(Math.round(window.innerWidth * 0.45), Math.floor(window.innerWidth - history - MIN_CENTER_BUDGET)),
+        );
+        const width = Math.min(Math.max(Math.round(window.innerWidth - event.clientX), MIN_TOOLS_WIDTH), max);
+        savedToolsWidth = width;
+        document.documentElement.style.setProperty("--tools-width", `${width}px`);
+      },
+      () => {
+        if (savedToolsWidth != null) writeStoredPixels("kb-tools-width", savedToolsWidth);
+      },
+    );
   }
 
   function readSessionId() {

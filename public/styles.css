@@ -136,7 +136,7 @@ select {
 }
 
 .pane-resize:hover,
-body.is-resizing .pane-resize {
+.pane-resize.is-active {
   background: var(--line);
 }
 
