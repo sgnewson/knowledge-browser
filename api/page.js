@@ -5,48 +5,62 @@ export const config = {
   maxDuration: 120,
 };
 
-export default async function handler(req, res) {
-  res.setHeader("Cache-Control", "no-store");
-  if (req.method !== "POST") {
-    res.status(405).json({ error: "Method not allowed" });
-    return;
-  }
+const encoder = new TextEncoder();
 
-  const parsed = parsePageRequest(readBody(req));
+export async function POST(request) {
+  const parsed = parsePageRequest(await readBody(request));
   if (parsed.error) {
-    res.status(parsed.status).json({ error: parsed.error });
-    return;
+    return Response.json({ error: parsed.error }, { status: parsed.status });
   }
 
-  try {
-    const token = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
-    if (!token) {
-      res.status(503).json({ error: "AI Gateway is not signed in on this deployment." });
-      return;
-    }
-    const generated = await generatePage(token, parsed);
-    logPage(parsed, generated.timing);
-    const markdown = generated.markdown;
-    res.status(200).json({
-      title: extractTitle(markdown) || parsed.query,
-      markdown,
-      query: parsed.query,
-      trail: parsed.trail,
-      length: parsed.length,
-      model: parsed.model,
-      effort: parsed.effort,
-    });
-  } catch (err) {
-    const status = err?.status;
-    logPage(parsed, err?.timing, err instanceof Error ? err.message : "unknown");
-    const error =
-      status === 401 || status === 403
-        ? "AI Gateway refused the deployment credential."
-        : status === 402 || status === 429
-          ? "AI Gateway could not run that query. Check the team credits or spend limit, then try again."
-          : "The model could not generate this page. Try again.";
-    res.status(502).json({ error });
-  }
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (event) => {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      };
+      try {
+        const token = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
+        if (!token) {
+          send({ type: "error", error: "AI Gateway is not signed in on this deployment." });
+          return;
+        }
+        const generated = await generatePage(token, parsed, (text) => {
+          send({ type: "delta", text });
+        });
+        logPage(parsed, generated.timing);
+        send({
+          type: "done",
+          title: extractTitle(generated.markdown) || parsed.query,
+          markdown: generated.markdown,
+          query: parsed.query,
+          trail: parsed.trail,
+          length: parsed.length,
+          model: parsed.model,
+          effort: parsed.effort,
+        });
+      } catch (err) {
+        const status = err?.status;
+        logPage(parsed, err?.timing, err instanceof Error ? err.message : "unknown");
+        const error =
+          status === 401 || status === 403
+            ? "AI Gateway refused the deployment credential."
+            : status === 402 || status === 429
+              ? "AI Gateway could not run that query. Check the team credits or spend limit, then try again."
+              : "The model could not generate this page. Try again.";
+        send({ type: "error", error });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }
 
 function logPage(parsed, timing, error) {
@@ -68,14 +82,10 @@ function logPage(parsed, timing, error) {
   console.log(JSON.stringify(entry));
 }
 
-function readBody(req) {
-  if (req.body && typeof req.body === "object") return req.body;
-  if (typeof req.body === "string") {
-    try {
-      return JSON.parse(req.body);
-    } catch {
-      return {};
-    }
+async function readBody(request) {
+  try {
+    return await request.json();
+  } catch {
+    return {};
   }
-  return {};
 }

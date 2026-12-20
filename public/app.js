@@ -340,7 +340,7 @@
         return;
       }
       const existing = page.variants[key];
-      if (existing && (existing.status === "ready" || existing.status === "loading")) return;
+      if (existing && (existing.status === "ready" || existing.status === "loading" || existing.status === "streaming")) return;
     } else {
       cache.delete(storedKey);
     }
@@ -362,10 +362,21 @@
   }
 
   async function loadVariant(page, spec, key, requestId) {
+    let paintQueued = false;
+    const stillCurrent = () => page.variants[key]?.requestId === requestId;
+    const paint = () => {
+      if (!stillCurrent() || currentPage() !== page || page.activeKey !== key) return;
+      const variant = page.variants[key];
+      pageStatus.hidden = false;
+      pageStatus.className = "page-status";
+      pageStatus.textContent = loadingLabel(page, variant);
+      if (variant.html) pageBody.innerHTML = variant.html;
+      document.title = `${variant.title || page.query} · Knowledge Browser`;
+    };
     try {
       const response = await fetch("/api/page", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
         body: JSON.stringify({
           query: page.query,
           trail: page.trail,
@@ -374,24 +385,66 @@
           effort: spec.effort,
         }),
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "This page could not be generated.");
+      if (!response.ok || !response.body) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "This page could not be generated.");
+      }
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "";
+      let markdown = "";
+      let doneEvent = null;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += value;
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() || "";
+        for (const chunk of chunks) {
+          const line = chunk.split("\n").find((item) => item.startsWith("data:"));
+          if (!line) continue;
+          let event;
+          try {
+            event = JSON.parse(line.slice(5).trim());
+          } catch {
+            continue;
+          }
+          if (!stillCurrent()) return;
+          if (event.type === "error") throw new Error(event.error || "This page could not be generated.");
+          if (event.type === "delta") {
+            markdown += event.text || "";
+            const variant = page.variants[key];
+            variant.status = "streaming";
+            variant.markdown = markdown;
+            variant.html = KnowledgeMarkdown.renderMarkdown(markdown);
+            if (!paintQueued) {
+              paintQueued = true;
+              requestAnimationFrame(() => {
+                paintQueued = false;
+                paint();
+              });
+            }
+          }
+          if (event.type === "done") doneEvent = event;
+        }
+      }
+      if (!stillCurrent()) return;
+      const data = doneEvent || {};
+      const finalMarkdown = data.markdown || markdown;
       const content = {
         status: "ready",
-        title: data.title || page.query,
-        markdown: data.markdown || "",
-        html: KnowledgeMarkdown.renderMarkdown(data.markdown || ""),
+        title: data.title || extractStreamTitle(finalMarkdown) || page.query,
+        markdown: finalMarkdown,
+        html: KnowledgeMarkdown.renderMarkdown(finalMarkdown),
         error: "",
-        scrollY: 0,
+        scrollY: currentPage() === page && page.activeKey === key ? window.scrollY : page.variants[key].scrollY || 0,
         length: data.length || spec.length,
         model: data.model || spec.model,
         effort: data.effort || spec.effort || "",
       };
-      if (page.variants[key]?.requestId !== requestId) return;
       cache.set(cacheKey(page.query, page.trail, spec), content);
       page.variants[key] = { ...content, requestId };
     } catch (err) {
-      if (page.variants[key]?.requestId !== requestId) return;
+      if (!stillCurrent()) return;
       page.variants[key] = {
         ...page.variants[key],
         status: "error",
@@ -404,6 +457,11 @@
       render();
       restoreScroll(page.variants[key]);
     }
+  }
+
+  function extractStreamTitle(markdown) {
+    const match = String(markdown || "").match(/^#\s+(.+)$/m);
+    return match ? match[1].replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, term, display) => display || term).trim() : "";
   }
 
   function showNode(nextId) {
@@ -454,7 +512,7 @@
   function render() {
     const page = currentPage();
     const variant = activeVariant(page);
-    regenBtn.disabled = !page || variant?.status === "loading";
+    regenBtn.disabled = !page || variant?.status === "loading" || variant?.status === "streaming";
     renderTree();
 
     if (!page) {
@@ -469,7 +527,7 @@
     searchInput.value = page.query;
     document.title = `${variant?.title || page.query} · Knowledge Browser`;
 
-    if (!variant || variant.status === "loading") {
+    if (!variant || variant.status === "loading" || (variant.status === "streaming" && !variant.html)) {
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
       pageStatus.textContent = loadingLabel(page, variant);
@@ -479,6 +537,14 @@
         <div class="loading-line"></div>
         <div class="loading-line short"></div>
       `;
+      return;
+    }
+
+    if (variant.status === "streaming") {
+      pageStatus.hidden = false;
+      pageStatus.className = "page-status";
+      pageStatus.textContent = loadingLabel(page, variant);
+      pageBody.innerHTML = variant.html;
       return;
     }
 
