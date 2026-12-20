@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f1e7" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Knowledge Browser</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="chrome">
+        <div class="chrome-row">
+          <div class="nav-buttons">
+            <button type="button" id="back-btn" class="icon-btn" aria-label="Back" disabled>
+              <span aria-hidden="true">←</span>
+            </button>
+            <button type="button" id="forward-btn" class="icon-btn" aria-label="Forward" disabled>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+          <form id="search-form" class="search" role="search">
+            <label class="sr-only" for="search-input">Search a topic</label>
+            <input
+              id="search-input"
+              name="q"
+              type="search"
+              enterkeyhint="search"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+              placeholder="Search a topic"
+            />
+            <button type="submit" class="search-btn">Search</button>
+          </form>
+        </div>
+        <nav id="trail" class="trail" aria-label="Reading trail" hidden></nav>
+      </header>
+
+      <main id="main">
+        <section id="home" class="home">
+          <p class="eyebrow">Knowledge Browser</p>
+          <h1>Read a topic the way you would follow an encyclopedia.</h1>
+          <p class="lede">
+            Search for a term and get a generated page. Follow the links, or select any phrase and open it as a new page. Back and forward restore the exact page you already read.
+          </p>
+          <ul class="hints">
+            <li>Links on the page are generated with the article.</li>
+            <li>Select any text to treat it as a link.</li>
+            <li>Each new page keeps the titles of the pages you came from, so ambiguous terms stay in context.</li>
+          </ul>
+          <p id="status-note" class="status-note" hidden></p>
+        </section>
+
+        <article id="page" class="page" hidden>
+          <div id="page-status" class="page-status" hidden></div>
+          <div id="page-body" class="page-body"></div>
+        </article>
+      </main>
+    </div>
+
+    <div id="selection-chip" class="selection-chip" hidden>
+      <button type="button" id="selection-open">Open as link</button>
+    </div>
+
+    <script src="/markdown.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

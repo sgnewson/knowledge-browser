@@ -1,0 +1,329 @@
+:root {
+  --paper: #f6f1e7;
+  --paper-2: #fffdf8;
+  --ink: #1d1914;
+  --muted: #6b6258;
+  --line: #ddd3c4;
+  --link: #1b4f9c;
+  --link-hover: #0f3470;
+  --accent: #8a3b12;
+  --chip: #1d1914;
+  --shadow: 0 10px 30px rgba(40, 28, 16, 0.12);
+  --header-h: 0px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.app {
+  min-height: 100dvh;
+}
+
+.chrome {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--paper) 88%, white);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(12px);
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+}
+
+.chrome-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.nav-buttons {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.icon-btn,
+.search-btn,
+.selection-chip button {
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+  color: var(--ink);
+  border-radius: 999px;
+  min-height: 42px;
+  cursor: pointer;
+}
+
+.icon-btn {
+  width: 42px;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.search {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+.search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+  border-radius: 999px;
+  padding: 0 16px;
+  min-height: 42px;
+  color: var(--ink);
+}
+
+.search input:focus,
+.icon-btn:focus-visible,
+.search-btn:focus-visible,
+.selection-chip button:focus-visible,
+.wiki-link:focus-visible {
+  outline: 2px solid #c9844a;
+  outline-offset: 2px;
+}
+
+.search-btn {
+  padding: 0 16px;
+  background: var(--ink);
+  color: var(--paper-2);
+  border-color: var(--ink);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.92rem;
+}
+
+.trail {
+  max-width: 860px;
+  margin: 8px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--muted);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.82rem;
+}
+
+.trail span[aria-hidden="true"] {
+  opacity: 0.5;
+}
+
+main {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 28px 20px 80px;
+}
+
+.home h1,
+.page-body h1 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 0 0 16px;
+}
+
+.home h1 {
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  max-width: 14ch;
+}
+
+.eyebrow {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.lede,
+.hints,
+.status-note,
+.page-body p,
+.page-body li {
+  font-size: 1.12rem;
+  line-height: 1.65;
+}
+
+.lede {
+  max-width: 40rem;
+  color: #3b342c;
+}
+
+.hints {
+  padding-left: 1.2rem;
+  color: var(--muted);
+}
+
+.status-note {
+  margin-top: 24px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: var(--paper-2);
+  border-radius: 12px;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.95rem;
+}
+
+.page-status {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #efe4d4;
+  color: #4a3424;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.page-status.error {
+  background: #f3ddd6;
+  color: #6d2b1d;
+}
+
+.page-body h1 {
+  font-size: clamp(2rem, 4vw, 2.8rem);
+}
+
+.page-body h2 {
+  margin: 1.8rem 0 0.6rem;
+  font-size: 1.45rem;
+  font-weight: 600;
+}
+
+.page-body h3 {
+  margin: 1.4rem 0 0.5rem;
+  font-size: 1.18rem;
+}
+
+.page-body p,
+.page-body ul,
+.page-body ol,
+.page-body blockquote {
+  margin: 0 0 1rem;
+}
+
+.page-body blockquote {
+  padding-left: 1rem;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+
+.page-body code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  background: #efe6d8;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
+.wiki-link {
+  color: var(--link);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--link) 35%, transparent);
+  cursor: pointer;
+}
+
+.wiki-link:hover {
+  color: var(--link-hover);
+  border-bottom-color: currentColor;
+}
+
+.selection-chip {
+  position: fixed;
+  z-index: 40;
+  transform: translate(-50%, calc(-100% - 10px));
+}
+
+.selection-chip button {
+  background: var(--chip);
+  color: white;
+  border-color: var(--chip);
+  padding: 0 14px;
+  box-shadow: var(--shadow);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.9rem;
+}
+
+.loading-line {
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #eadfce, #f7f1e6, #eadfce);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s linear infinite;
+  margin: 12px 0;
+}
+
+.loading-line.short {
+  width: 42%;
+}
+
+@keyframes shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+@media (max-width: 720px) {
+  .chrome {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .search-btn {
+    padding: 0 12px;
+  }
+
+  main {
+    padding: 22px 16px 96px;
+  }
+
+  .lede,
+  .hints,
+  .page-body p,
+  .page-body li {
+    font-size: 1.05rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading-line {
+    animation: none;
+  }
+}
