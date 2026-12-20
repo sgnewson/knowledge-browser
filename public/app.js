@@ -1,13 +1,10 @@
 (() => {
   const FALLBACK_MODELS = [
     { id: "openai/gpt-4o-mini", label: "GPT-4o mini", efforts: [] },
-    { id: "openai/gpt-5-mini", label: "GPT-5 mini", efforts: ["minimal", "low", "medium", "high"] },
     { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["none", "low", "medium", "high"] },
     { id: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", efforts: ["none", "low", "medium", "high"] },
     { id: "anthropic/claude-sonnet-5", label: "Claude Sonnet 5", efforts: ["none", "low", "medium", "high", "xhigh", "max"] },
     { id: "spacexai/grok-4.5", label: "Grok 4.5", efforts: ["low", "medium", "high"] },
-    { id: "zai/glm-5.3-flash", label: "GLM 5.3 Flash", efforts: ["low", "high", "max"] },
-    { id: "zai/glm-5.3", label: "GLM 5.3", efforts: ["low", "high", "max"] },
     { id: "deepseek/deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash", efforts: ["none", "low", "high", "max"] },
     { id: "deepseek/deepseek-v4.1-flash-1214", label: "DeepSeek V4.1 Flash 1214", efforts: ["none", "low", "high", "max"] },
     { id: "deepseek/deepseek-v4.1-flash-1017", label: "DeepSeek V4.1 Flash 1017", efforts: ["none", "low", "high", "max"] },
