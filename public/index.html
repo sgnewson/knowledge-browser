@@ -35,6 +35,20 @@
           <p class="lede">
             Search for a term and get a generated page. Follow the links, or select any phrase and open it as a new page. Back and forward restore the exact page you already read.
           </p>
+          <form id="home-search" class="home-search" role="search">
+            <label class="sr-only" for="home-search-input">Search a topic</label>
+            <input
+              id="home-search-input"
+              name="q"
+              type="search"
+              enterkeyhint="search"
+              autocomplete="off"
+              autocorrect="off"
+              spellcheck="false"
+              placeholder="Search a topic"
+            />
+            <button type="submit" class="search-btn">New</button>
+          </form>
           <ul class="hints">
             <li>Links on the page are generated with the article.</li>
             <li>Select any text to treat it as a link.</li>

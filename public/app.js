@@ -71,6 +71,16 @@
     openPage(query, [], null);
   });
 
+  const homeSearch = document.getElementById("home-search");
+  const homeSearchInput = document.getElementById("home-search-input");
+  homeSearch?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const query = homeSearchInput.value.trim();
+    if (!query) return;
+    searchInput.value = query;
+    openPage(query, [], null);
+  });
+
   window.addEventListener("popstate", (event) => {
     if (!event.state || event.state.sessionId !== sessionId) return;
     showNode(event.state.currentId || null);

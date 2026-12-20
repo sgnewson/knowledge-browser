@@ -574,6 +574,30 @@ main {
   margin: 0 0 16px;
 }
 
+.home-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 36rem;
+  margin: 8px 0 28px;
+}
+
+.home-search input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: 46px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--ink);
+  padding: 0 16px;
+  font: inherit;
+}
+
+.home-search .search-btn {
+  min-width: 5.5rem;
+}
+
 .home h1 {
   font-size: clamp(2rem, 5vw, 3.2rem);
   max-width: 14ch;
@@ -788,6 +812,10 @@ main {
     margin-bottom: 12px;
   }
 
+  .tools-heading {
+    display: none;
+  }
+
   .history-bar,
   .side-tools {
     position: fixed;
@@ -832,6 +860,7 @@ main {
   }
 
   .new-history input,
+  .home-search input,
   .picker select {
     font-size: 16px;
   }
