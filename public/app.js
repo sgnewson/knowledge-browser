@@ -3,6 +3,7 @@
     { id: "openai/gpt-4o-mini", label: "GPT-4o mini", efforts: [] },
     { id: "openai/gpt-5-mini", label: "GPT-5 mini", efforts: ["minimal", "low", "medium", "high"] },
     { id: "google/gemini-2.5-flash", label: "Gemini 2.5 Flash", efforts: ["none", "low", "medium", "high"] },
+    { id: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", efforts: ["none", "low", "medium", "high"] },
     { id: "anthropic/claude-sonnet-5", label: "Claude Sonnet 5", efforts: ["none", "low", "medium", "high", "xhigh", "max"] },
     { id: "spacexai/grok-4.5", label: "Grok 4.5", efforts: ["low", "medium", "high"] },
     { id: "zai/glm-5.3-flash", label: "GLM 5.3 Flash", efforts: ["low", "high", "max"] },
