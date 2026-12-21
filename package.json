@@ -6,13 +6,17 @@
   "description": "A local knowledge browser: LLM answers with Wikipedia-style links and history.",
   "scripts": {
     "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "node server.js",
+    "migrate": "node-pg-migrate up",
+    "migrate:create": "node-pg-migrate create",
+    "migrate:down": "node-pg-migrate down"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",
-    "@vercel/oidc": "^6.0.5"
+    "@vercel/oidc": "^6.0.5",
+    "node-pg-migrate": "^7.6.1"
   }
 }

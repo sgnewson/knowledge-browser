@@ -43,15 +43,38 @@ Optional:
 
 If no key is set, the app still starts and the interface works. Search will explain which variable to set.
 
-## Page generation logging (Postgres)
+## Database migrations
 
-Every successful or failed page generation on the deployed Vercel function is logged to a `page_logs` table when a Postgres connection string is present (`DATABASE_URL`, `POSTGRES_URL`, or `POSTGRES_PRISMA_URL`).
+Schema changes are managed with [node-pg-migrate](https://github.com/salsita/node-pg-migrate). Applied migrations are tracked in a `pgmigrations` table so they never re-run.
+
+### Local
+
+```bash
+# Apply pending migrations (uses DATABASE_URL)
+npm run migrate
+
+# Create a new migration
+npm run migrate:create add-some-column --sql
+```
+
+### Vercel
+
+In the project → Settings → Build & Deployment → Override the build command:
+
+```bash
+DATABASE_URL=$DATABASE_URL_UNPOOLED npx node-pg-migrate up
+```
+
+(or append `&& npm run build` if you have a real build step).
+
+Use the **direct / unpooled** connection string for migrations (`DATABASE_URL_UNPOOLED`). Neon injects both; the pooled one is for the app at runtime.
+
+The first migration (`migrations/20261221174446-initial-page-logs.sql`) creates the `page_logs` table.
+
+## Page generation logging
+
+Every successful or failed page generation on the deployed Vercel function is logged to the `page_logs` table when a Postgres connection string is present.
 
 Stored fields: query, trail, length, model, effort, first_token_ms, last_token_ms, response size, full markdown, and any error.
 
-Setup:
-1. In the Vercel project → Storage → Connect Database → Neon (or any Postgres).
-2. Run the SQL in `sql/page_logs.sql` once against the database.
-3. Redeploy. Logging is fire-and-forget and does not affect the response stream or the UI.
-
-If no database URL is set, the existing console log continues unchanged.
+Logging is fire-and-forget and does not affect the response stream or the UI. If no database URL is set, it falls back to the console log.
