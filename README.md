@@ -42,3 +42,16 @@ Optional:
 - `HOST` (default `127.0.0.1`)
 
 If no key is set, the app still starts and the interface works. Search will explain which variable to set.
+
+## Page generation logging (Postgres)
+
+Every successful or failed page generation on the deployed Vercel function is logged to a `page_logs` table when a Postgres connection string is present (`DATABASE_URL`, `POSTGRES_URL`, or `POSTGRES_PRISMA_URL`).
+
+Stored fields: query, trail, length, model, effort, first_token_ms, last_token_ms, response size, full markdown, and any error.
+
+Setup:
+1. In the Vercel project → Storage → Connect Database → Neon (or any Postgres).
+2. Run the SQL in `sql/page_logs.sql` once against the database.
+3. Redeploy. Logging is fire-and-forget and does not affect the response stream or the UI.
+
+If no database URL is set, the existing console log continues unchanged.
