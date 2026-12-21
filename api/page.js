@@ -1,5 +1,6 @@
 import { getVercelOidcToken } from "@vercel/oidc";
 import { extractTitle, fullPrompt, generatePage, parsePageRequest } from "../lib/gateway.js";
+import { logPageToDb } from "../lib/db.js";
 
 export const config = {
   maxDuration: 120,
@@ -99,8 +100,8 @@ function logPage(parsed, timing, error, markdown) {
   const text = typeof markdown === "string" ? markdown : "";
   const entry = {
     operation: "knowledge-browser.page",
-    term: parsed.query,
-    context: parsed.trail,
+    query: parsed.query,
+    trail: parsed.trail,
     length: parsed.length,
     model: parsed.model,
     effort: parsed.effort || null,
@@ -108,13 +109,17 @@ function logPage(parsed, timing, error, markdown) {
     responseBytes: Buffer.byteLength(text),
     firstTokenMs: timing?.firstTokenMs ?? null,
     lastTokenMs: timing?.lastTokenMs ?? null,
+    markdown: text || null,
+    error: error || null,
   };
   if (error) {
     entry.error = error;
-    console.error(JSON.stringify(entry));
-    return;
+    console.error(JSON.stringify({ ...entry, markdown: undefined }));
+  } else {
+    console.log(JSON.stringify({ ...entry, markdown: undefined }));
   }
-  console.log(JSON.stringify(entry));
+  // Fire-and-forget so the response stream is not delayed
+  logPageToDb(entry).catch(() => {});
 }
 
 async function readBody(request) {
