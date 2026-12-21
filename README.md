@@ -75,6 +75,6 @@ The first migration (`migrations/20261221174446-initial-page-logs.sql`) creates 
 
 Every successful or failed page generation on the deployed Vercel function is logged to the `page_logs` table when a Postgres connection string is present.
 
-Stored fields: query, trail, length, model, effort, first_token_ms, last_token_ms, response size, full markdown, and any error.
+Stored fields: query, trail, length, model, effort, first_token_ms, last_token_ms, response size, blob_pathname (key to the markdown in Vercel Blob), and any error. The full markdown lives in Vercel Blob; only the pathname is kept in Postgres.
 
 Logging is fire-and-forget and does not affect the response stream or the UI. If no database URL is set, it falls back to the console log.
