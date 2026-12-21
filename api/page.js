@@ -47,7 +47,7 @@ export async function POST(request) {
           },
           abortController.signal,
         );
-        logPage(parsed, generated.timing, null, generated.markdown);
+        await logPage(parsed, generated.timing, null, generated.markdown);
         send({
           type: "done",
           title: extractTitle(generated.markdown) || parsed.query,
@@ -62,7 +62,7 @@ export async function POST(request) {
       } catch (err) {
         if (abortController.signal.aborted) return;
         const status = err?.status;
-        logPage(parsed, err?.timing, err instanceof Error ? err.message : "unknown");
+        await logPage(parsed, err?.timing, err instanceof Error ? err.message : "unknown");
         const error =
           status === 401 || status === 403
             ? "AI Gateway refused the deployment credential."
@@ -96,7 +96,7 @@ export async function POST(request) {
   });
 }
 
-function logPage(parsed, timing, error, markdown) {
+async function logPage(parsed, timing, error, markdown) {
   const text = typeof markdown === "string" ? markdown : "";
   const entry = {
     operation: "knowledge-browser.page",
@@ -118,8 +118,8 @@ function logPage(parsed, timing, error, markdown) {
   } else {
     console.log(JSON.stringify({ ...entry, markdown: undefined }));
   }
-  // Fire-and-forget so the response stream is not delayed
-  logPageToDb(entry).catch(() => {});
+  // Await so the insert finishes before the function can freeze
+  await logPageToDb(entry);
 }
 
 async function readBody(request) {
