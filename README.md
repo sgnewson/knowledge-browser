@@ -21,6 +21,14 @@ Gateway mode reads `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` from the environm
 
 The model key stays on the server. The browser never receives it. Do not put the model key in client files or commit it.
 
+## Browsing in multiple tabs
+
+Ctrl-click, Cmd-click, middle-click, or use the browser’s link menu on an article link or history node. Each tab navigates independently, with its own Back/Forward history, selected variants, and scroll positions. The graph and generated pages are shared. **Clear** clears the session in every tab.
+
+A bookmark like `/?s=<session>&n=<node>` opens that node. Non-default variants add `&v=<variant>`. An unexplored link uses a temporary `#open=…` fragment until the destination tab creates or finds the child. Rendering a link does not generate its page.
+
+Sessions stay in this browser profile on this origin, not on the server. Older localStorage sessions migrate to IndexedDB when opened. Use HTTPS or localhost for Web Locks, which prevent duplicate generation when tabs open the same page together.
+
 ## Tests
 
 Run `npm ci` and `npm test`. The browser tests use installed Google Chrome by default; set `CHROME_PATH` to use a different Chromium executable. Tests use simulated responses and need no model keys.

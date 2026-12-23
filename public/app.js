@@ -1,4 +1,6 @@
-(() => {
+import { openGraph } from "./session.js";
+
+(async () => {
   const FALLBACK_MODELS = [
     { id: "moonshotai/kimi-k3", label: "Kimi K3", efforts: ["low", "high", "max"] },
     { id: "openai/gpt-4o-mini", label: "GPT-4o mini", efforts: [] },
@@ -49,9 +51,11 @@
 
   const nodes = [];
   let columnOrder = [];
-  const cache = new Map();
   const inFlight = new Map();
   const sessionId = readSessionId();
+  const viewKey = `kb-view:${sessionId}`;
+  let navigation = 0;
+  history.scrollRestoration = "manual";
   let models = FALLBACK_MODELS;
   let currentId = null;
   let saveTimer = 0;
@@ -74,7 +78,11 @@
   fillModelSelect(true);
   syncControls();
 
-  restoreSession();
+  document.body.inert = true;
+  const graph = await openGraph(sessionId);
+  graph.subscribe(id => syncGraph(id).catch(storageError));
+  await restoreSession();
+  document.body.inert = false;
   fillModelSelect(true);
   writeHistory("replace");
   if (sessionBtn) {
@@ -87,16 +95,29 @@
   bindMobileDrawers();
 
   clearHistoryBtn?.addEventListener("click", () => {
+    resetView();
+    graph.clear().catch(storageError);
+  });
+
+  function resetView() {
+    navigation++;
     abortAllRequests();
     nodes.length = 0;
     columnOrder = [];
-    cache.clear();
     currentId = null;
     hideChip();
-    saveSession();
+    saveView();
     writeHistory("replace");
     render();
     setPageScroll(0);
+  }
+
+  window.addEventListener("pagehide", () => {
+    snapshotScroll();
+    saveView();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) syncGraph(null).catch(storageError);
   });
 
   searchForm.addEventListener("submit", (event) => {
@@ -119,8 +140,11 @@
 
   window.addEventListener("popstate", (event) => {
     if (!event.state || event.state.sessionId !== sessionId) return;
-    showNode(event.state.currentId || null);
-    saveSession();
+    const target = nodeById(event.state.currentId);
+    const variantId = new URL(location.href).searchParams.get("v");
+    const key = target && Object.keys(target.variants).find(key => target.variants[key].variantId === variantId);
+    showNode(target?.id || null, key || target?.initialKey);
+    writeHistory("replace");
     focusArticlePane();
   });
 
@@ -266,9 +290,13 @@
   });
   syncDebug();
 
+  function plainClick(event) {
+    return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+  }
+
   pageBody.addEventListener("click", (event) => {
     const link = event.target.closest("a.wiki-link");
-    if (!link) return;
+    if (!link || !plainClick(event)) return;
     event.preventDefault();
     const term = (link.getAttribute("data-term") || link.textContent || "").trim();
     if (!term) return;
@@ -280,7 +308,7 @@
     snapshotScroll();
     hideChip();
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveSession, 250);
+    saveTimer = setTimeout(saveView, 250);
   };
 
   document.addEventListener("selectionchange", queueSelectionChip);
@@ -312,6 +340,8 @@
 
   loadStatus();
   render();
+  restoreScroll(activeVariant());
+  document.body.dataset.ready = "true";
   if (document.activeElement === document.body) focusArticlePane();
 
   function loadSettings() {
@@ -444,17 +474,6 @@
     return JSON.stringify([spec.length, spec.model, spec.effort || "", (spec.context || "").trim()]);
   }
 
-  function cacheKey(query, trail, spec) {
-    return JSON.stringify([
-      query.trim().toLowerCase(),
-      trail.map((title) => title.trim().toLowerCase()),
-      spec.length,
-      spec.model,
-      spec.effort || "",
-      (spec.context || "").trim(),
-    ]);
-  }
-
   function activeVariant(page = currentPage()) {
     if (!page) return null;
     return page.variants[page.activeKey] || null;
@@ -511,6 +530,7 @@
         abortVariant(page, key, false);
         page.variants[key] = {
           status: "pending",
+          variantId: variant.variantId,
           title: page.query,
           markdown: "",
           html: "",
@@ -540,50 +560,31 @@
     openPage(term, trail, page);
   }
 
-  function openPage(query, trail, parent) {
+  async function openPage(query, trail, parent, mode = "push") {
+    const ticket = ++navigation;
     snapshotScroll();
     hideChip();
-    const siblings = parent
-      ? parent.children.map(nodeById)
-      : nodes.filter((node) => !node.parentId);
-    const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase());
-    if (existing) {
-      if (parent) parent.activeChildId = existing.id;
-      // A fresh search or link uses the current reader context, unlike Back/Forward.
-      if ((activeVariant(existing)?.context || "").trim() !== settings.context.trim()) {
-        abortVariant(existing, existing.activeKey, true);
-        ensureVariant(existing, { ...settings }, false);
-      }
-      moveTo(existing.id, "push");
-      return;
-    }
     const spec = { ...settings };
-    const page = {
-      id: crypto.randomUUID(),
-      parentId: parent ? parent.id : null,
-      children: [],
-      activeChildId: null,
-      query,
-      length: spec.length || "medium",
-      trail: trail.slice(),
-      variants: {},
-      activeKey: variantKey(spec),
-    };
-    nodes.push(page);
-    if (parent) {
-      parent.children.push(page.id);
-      parent.activeChildId = page.id;
-      placeChild(page, parent);
-    } else {
-      placeRoot(page);
+    try {
+      const id = await graph.open({
+        id: crypto.randomUUID(), parentId: parent?.id || null, query, trail, activeKey: variantKey(spec),
+      }, spec);
+      if (!id) return;
+      const snapshot = await graph.read(id);
+      if (ticket !== navigation) return;
+      mergeGraph(snapshot);
+      const page = nodeById(id);
+      if (!page) return;
+      // Explicit searches use the reader's current context; history restores the old one.
+      if ((activeVariant(page)?.context || "").trim() !== spec.context.trim()) {
+        abortVariant(page, page.activeKey, true);
+        ensureVariant(page, spec, false);
+      }
+      moveTo(id, mode);
+      focusArticlePane();
+    } catch (error) {
+      storageError(error);
     }
-    if (currentId) abortPage(currentPage());
-    currentId = page.id;
-    writeHistory("push");
-    ensureVariant(page, spec, false);
-    saveSession();
-    render();
-    setPageScroll(0);
   }
 
   function applySettingsToCurrent(force) {
@@ -602,34 +603,24 @@
     render();
     if (!force) restoreScroll(activeVariant(page));
     else setPageScroll(0);
-    saveSession();
+    writeHistory("replace");
+    saveView();
   }
 
   function ensureVariant(page, spec, force) {
     const key = variantKey(spec);
     page.activeKey = key;
     page.length = spec.length || page.length || "medium";
-    const storedKey = cacheKey(page.query, page.trail, spec);
-    if (!force) {
-      const cached = cache.get(storedKey);
-      if (cached) {
-        page.variants[key] = { ...cached, scrollY: page.variants[key]?.scrollY || 0 };
-        return;
-      }
-      const existing = page.variants[key];
-      if (existing && (existing.status === "ready" || existing.status === "loading" || existing.status === "streaming")) {
-        return;
-      }
-    } else {
-      abortVariant(page, key, true);
-      cache.delete(storedKey);
-    }
+    const existing = page.variants[key];
+    if (!force && ["ready", "loading", "streaming"].includes(existing?.status)) return;
+    if (force) abortVariant(page, key, true);
 
     const requestId = ++requestSeq;
     const controller = new AbortController();
     inFlight.set(flightKey(page, key), controller);
     page.variants[key] = {
       status: "loading",
+      variantId: existing?.variantId || crypto.randomUUID(),
       requestId,
       title: page.query,
       markdown: "",
@@ -641,11 +632,38 @@
       effort: spec.effort || "",
       context: spec.context || "",
     };
-    loadVariant(page, spec, key, requestId, controller);
+    const id = flightKey(page, key);
+    graph.generate(page.id, key, controller.signal, async saved => {
+      const loading = page.variants[key];
+      if (saved) loading.variantId = saved.variantId;
+      // Another tab may have completed this variant while we waited for the lock.
+      if (!force && (saved?.status === "ready" || (saved?.status === "error" && existing?.status !== "error"))) {
+        page.variants[key] = restoreVariant(saved, existing?.scrollY);
+        return;
+      }
+      if (!saved || saved.status !== "pending") await graph.put(page.id, key, loading);
+      if (controller.signal.aborted) return;
+      await loadVariant(page, spec, key, requestId, controller);
+      if (!controller.signal.aborted) await graph.put(page.id, key, page.variants[key]);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      if (page.variants[key]?.status === "loading") {
+        Object.assign(page.variants[key], { status: "error", error: "Could not access the shared session." });
+      }
+      storageError(error);
+    }).finally(() => {
+      if (inFlight.get(id) !== controller) return;
+      inFlight.delete(id);
+      saveView();
+      if (currentPage() === page && page.activeKey === key) {
+        writeHistory("replace");
+        render();
+        restoreScroll(activeVariant());
+      }
+    });
   }
 
   async function loadVariant(page, spec, key, requestId, controller) {
-    const id = flightKey(page, key);
     let paintQueued = false;
     const stillCurrent = () => !controller.signal.aborted && page.variants[key]?.requestId === requestId;
     const paint = () => {
@@ -656,7 +674,10 @@
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
       pageStatus.textContent = loadingLabel(variant);
-      if (variant.html || debugEnabled) pageBody.innerHTML = pageMarkup(page, variant, variant.html || "");
+      if (variant.html || debugEnabled) {
+        pageBody.innerHTML = pageMarkup(page, variant, variant.html || "");
+        linkArticle();
+      }
       document.title = `${variant.title || page.query} · Knowledge Browser`;
     };
     try {
@@ -758,8 +779,7 @@
         context: spec.context || "",
         prompt: data.prompt || page.variants[key]?.prompt || "",
       };
-      cache.set(cacheKey(page.query, page.trail, spec), content);
-      page.variants[key] = { ...content, requestId };
+      page.variants[key] = { ...content, requestId, variantId: page.variants[key].variantId };
     } catch (err) {
       if (!stillCurrent()) return;
       page.variants[key] = {
@@ -767,16 +787,6 @@
         status: "error",
         error: err instanceof Error ? err.message : "This page could not be generated.",
       };
-    } finally {
-      if (inFlight.get(id) === controller) {
-        inFlight.delete(id);
-      }
-    }
-
-    saveSession();
-    if (currentPage() === page && page.activeKey === key) {
-      render();
-      restoreScroll(page.variants[key]);
     }
   }
 
@@ -790,25 +800,15 @@
       : "";
   }
 
-  function showNode(nextId) {
-    const targetId = nextId || null;
+  function showNode(nextId, key) {
+    navigation++;
     snapshotScroll();
     hideChip();
-    if (currentId && currentId !== targetId) {
-      abortPage(currentPage());
-    }
-    currentId = targetId;
-    if (currentId) {
-      let walk = nodeById(currentId);
-      while (walk?.parentId) {
-        const parent = nodeById(walk.parentId);
-        if (!parent) break;
-        parent.activeChildId = walk.id;
-        walk = parent;
-      }
-    }
+    if (currentId !== nextId || (key && key !== currentPage()?.activeKey)) abortPage(currentPage());
+    currentId = nextId;
     const page = currentPage();
     if (page) {
+      if (key && page.variants[key]) page.activeKey = key;
       const variant = activeVariant(page);
       if (variant) {
         settings.length = variant.length || page.length || settings.length;
@@ -825,12 +825,14 @@
     }
     render();
     restoreScroll(activeVariant());
-    saveSession();
+    saveView();
   }
 
   function restoreScroll(variant) {
     const y = variant && variant.status === "ready" ? variant.scrollY || 0 : 0;
-    const apply = () => setPageScroll(y);
+    const apply = () => {
+      if (variant === activeVariant()) setPageScroll(y);
+    };
     apply();
     requestAnimationFrame(() => {
       apply();
@@ -876,6 +878,11 @@
   }
 
   function render() {
+    renderArticle();
+    linkArticle();
+  }
+
+  function renderArticle() {
     const page = currentPage();
     const variant = activeVariant(page);
     regenBtn.disabled = !page || variant?.status === "loading" || variant?.status === "streaming";
@@ -953,38 +960,8 @@
     columnOrder.push(node.columnId);
   }
 
-  function backfillLayout() {
-    function visit(node, parent, seen) {
-      if (seen.has(node.id)) return;
-      seen.add(node.id);
-      if (!node.columnId || !node.row) {
-        if (!parent) placeRoot(node);
-        else {
-          const index = parent.children.indexOf(node.id);
-          if (index <= 0) {
-            node.columnId = parent.columnId;
-            node.row = parent.row + 1;
-          } else {
-            node.columnId = node.id;
-            node.row = parent.row + 1;
-          }
-          if (!columnOrder.includes(node.columnId)) columnOrder.push(node.columnId);
-        }
-      } else if (!columnOrder.includes(node.columnId)) {
-        columnOrder.push(node.columnId);
-      }
-      node.children.forEach((id) => {
-        const child = nodeById(id);
-        if (child) visit(child, node, seen);
-      });
-    }
-    const seen = new Set();
-    nodes.filter((node) => !node.parentId).forEach((root) => visit(root, null, seen));
-  }
-
   function renderTree() {
     treeEl.replaceChildren();
-    backfillLayout();
     const roots = nodes.filter((node) => !node.parentId);
     if (!roots.length) {
       currentEdges = [];
@@ -1018,20 +995,25 @@
     treeEl.style.gridTemplateColumns = `repeat(${maxLane}, max-content)`;
     treeEl.style.gridTemplateRows = `repeat(${maxRow}, 2.1rem)`;
     placed.forEach((item) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "graph-node";
-      button.dataset.id = item.id;
-      if (item.id === currentId) button.classList.add("is-current");
-      else if (!path.has(item.id)) button.classList.add("is-side");
-      button.style.gridColumn = String(item.lane);
-      button.style.gridRow = String(item.row);
-      button.textContent = nodeTitle(nodeById(item.id));
-      button.addEventListener("click", () => {
+      const link = document.createElement("a");
+      const node = nodeById(item.id);
+      link.href = sessionUrl(node);
+      link.className = "graph-node";
+      link.dataset.id = item.id;
+      if (item.id === currentId) {
+        link.classList.add("is-current");
+        link.setAttribute("aria-current", "page");
+      } else if (!path.has(item.id)) link.classList.add("is-side");
+      link.style.gridColumn = String(item.lane);
+      link.style.gridRow = String(item.row);
+      link.textContent = nodeTitle(node);
+      link.addEventListener("click", event => {
+        if (!plainClick(event)) return;
+        event.preventDefault();
         moveTo(item.id, "push");
         focusArticlePane();
       });
-      treeEl.append(button);
+      treeEl.append(link);
     });
     scheduleGraphLines(true);
   }
@@ -1115,7 +1097,6 @@
 
     const used = new Set(nodes.map((node) => node.columnId).filter(Boolean));
     columnOrder = columnOrder.filter((id) => used.has(id));
-    saveSession();
   }
 
   function pathTo(id) {
@@ -1243,7 +1224,7 @@
       button.addEventListener("click", () => setDrawer(null));
     });
     treeEl.addEventListener("click", (event) => {
-      if (event.target.closest(".graph-node")) setDrawer(null);
+      if (plainClick(event) && event.target.closest(".graph-node")) setDrawer(null);
     });
 
     let lastY = window.scrollY;
@@ -1402,10 +1383,26 @@
     return crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   }
 
-  function sessionUrl() {
-    const url = new URL(location.href);
-    url.searchParams.set("s", sessionId);
-    return `${url.pathname}${url.search}`;
+  function sessionUrl(page = currentPage()) {
+    const params = new URLSearchParams({ s: sessionId });
+    if (page) {
+      params.set("n", page.id);
+      const variant = activeVariant(page);
+      if (page.activeKey !== page.initialKey && variant?.variantId) params.set("v", variant.variantId);
+    }
+    return `${location.pathname}?${params}`;
+  }
+
+  function linkArticle() {
+    const page = currentPage();
+    if (!page) return;
+    const children = new Map(page.children.map(nodeById).filter(Boolean).map(node => [node.query.toLowerCase(), node]));
+    for (const link of pageBody.querySelectorAll("a.wiki-link")) {
+      const term = link.dataset.term;
+      const child = children.get(term.toLowerCase());
+      // Fragments stay local. Only a tab actually following this link creates a node.
+      link.href = child ? sessionUrl(child) : `${sessionUrl(page)}#open=${encodeURIComponent(term)}`;
+    }
   }
 
   function writeHistory(mode) {
@@ -1437,7 +1434,7 @@
     });
   }
 
-  function restoreSession() {
+  async function migrateLegacySession() {
     let saved = null;
     try {
       saved = JSON.parse(localStorage.getItem(`kb-session:${sessionId}`) || "null");
@@ -1459,45 +1456,16 @@
           effort: variant.effort || "",
           context: storedContext(variant, key),
         };
-        if (variant.status === "ready" && typeof variant.markdown === "string") {
-          const ready = {
-            status: "ready",
-            title: variant.title || raw.query,
-            markdown: variant.markdown,
-            html: KnowledgeMarkdown.renderMarkdown(variant.markdown),
-            error: "",
-            scrollY: Number(variant.scrollY) || 0,
-            prompt: typeof variant.prompt === "string" ? variant.prompt : "",
-            ...spec,
-          };
-          variants[key] = ready;
-          cache.set(cacheKey(raw.query, trail, spec), ready);
-        } else if (
-          variant.status === "loading" ||
-          variant.status === "streaming" ||
-          variant.status === "pending"
-        ) {
-          variants[key] = {
-            status: "pending",
-            title: raw.query,
-            markdown: "",
-            html: "",
-            error: "",
-            scrollY: 0,
-            ...spec,
-          };
-        } else if (variant.status === "error") {
-          const markdown = typeof variant.markdown === "string" ? variant.markdown : "";
-          variants[key] = {
-            status: "error",
-            title: variant.title || raw.query,
-            markdown,
-            html: KnowledgeMarkdown.renderMarkdown(markdown),
-            error: typeof variant.error === "string" && variant.error ? variant.error : "This page could not be generated.",
-            scrollY: 0,
-            ...spec,
-          };
-        }
+        const ready = variant.status === "ready" && typeof variant.markdown === "string";
+        variants[key] = {
+          ...spec,
+          status: ready ? "ready" : variant.status === "error" ? "error" : "pending",
+          title: variant.title || raw.query,
+          markdown: typeof variant.markdown === "string" ? variant.markdown : "",
+          prompt: typeof variant.prompt === "string" ? variant.prompt : "",
+          error: variant.error || "",
+          scrollY: ready ? Number(variant.scrollY) || 0 : 0,
+        };
       }
       nodes.push({
         id: typeof raw.id === "string" ? raw.id : crypto.randomUUID(),
@@ -1519,65 +1487,116 @@
     if (Array.isArray(saved.columnOrder)) columnOrder = saved.columnOrder.filter((id) => typeof id === "string");
     currentId = nodeById(saved.currentId) ? saved.currentId : nodeById(legacyId) ? legacyId : null;
     collapseSizeNodes();
-    const page = currentPage();
-    const variant = activeVariant(page);
-    if (page || variant) {
-      settings.length = variant?.length || page?.length || settings.length;
-      settings.model = variant?.model || settings.model;
-      settings.effort = variant?.effort || "";
-      if (variant && typeof readStored().context !== "string") {
-        settings.context = variant.context;
-        if (contextInput) contextInput.value = settings.context;
+    for (const page of nodes) {
+      const selected = activeVariant(page);
+      page.variants = Object.fromEntries(Object.values(page.variants).map(variant => [variantKey(variant), variant]));
+      page.activeKey = selected ? variantKey(selected) : "";
+    }
+    await graph.migrate(nodes);
+    localStorage.removeItem(`kb-session:${sessionId}`);
+  }
+
+  function restoreVariant(saved, scrollY = 0) {
+    return { ...saved, scrollY, html: KnowledgeMarkdown.renderMarkdown(saved.markdown || "") };
+  }
+
+  function mergeGraph({ pages, content }) {
+    let layoutChanged = false;
+    for (const record of pages) {
+      const page = nodeById(record.id);
+      if (!page) {
+        nodes.push({ ...record, activeKey: record.initialKey, variants: {}, children: [] });
+        layoutChanged = true;
+      } else if (!page.order) {
+        Object.assign(page, record);
+        layoutChanged = true;
       }
     }
-    if (page && (!variant || variant.status === "pending")) {
-      ensureVariant(page, variant || { ...settings }, false);
+    for (const saved of content) {
+      const page = nodeById(saved.nodeId);
+      if (!page || inFlight.has(flightKey(page, saved.key))) continue;
+      const previous = page.variants[saved.key];
+      if (previous?.status === "ready" && saved.status === "pending") continue;
+      if (previous?.variantId === saved.variantId && previous.status === saved.status && previous.markdown === saved.markdown) continue;
+      page.variants[saved.key] = restoreVariant(saved, previous?.scrollY);
+    }
+    if (!layoutChanged) return;
+    // IndexedDB insertion order is shared even if notifications arrive out of order.
+    nodes.sort((a, b) => a.order - b.order);
+    columnOrder = [];
+    for (const page of nodes) page.children = [];
+    for (const page of nodes) {
+      const parent = nodeById(page.parentId);
+      if (parent) {
+        parent.children.push(page.id);
+        placeChild(page, parent);
+      } else placeRoot(page);
     }
   }
 
-  function saveSession() {
-    const payload = {
-      id: sessionId,
-      currentId,
-      columnOrder,
-      nodes: nodes.map((page) => ({
-        id: page.id,
-        parentId: page.parentId,
-        children: page.children,
-        activeChildId: page.activeChildId,
-        columnId: page.columnId,
-        row: page.row,
-        length: page.length || "",
-        query: page.query,
-        trail: page.trail,
-        activeKey: page.activeKey,
-        variants: Object.fromEntries(
-          Object.entries(page.variants).map(([key, variant]) => {
-            const unfinished = variant.status === "loading" || variant.status === "streaming";
-            return [
-              key,
-              {
-                status: unfinished ? "pending" : variant.status,
-                title: variant.title,
-                markdown: unfinished ? "" : variant.markdown,
-                error: variant.error,
-                scrollY: unfinished ? 0 : (variant.scrollY || 0),
-                length: variant.length,
-                model: variant.model,
-                effort: variant.effort || "",
-                context: variant.context || "",
-                prompt: variant.prompt || "",
-              },
-            ];
-          }),
-        ),
-      })),
-    };
-    try {
-      localStorage.setItem(`kb-session:${sessionId}`, JSON.stringify(payload));
-    } catch {
-      // A full browser store should not interrupt reading.
+  async function syncGraph(id) {
+    const snapshot = await graph.read(id);
+    if (!id && nodes.some(page => !snapshot.pages.some(record => record.id === page.id))) resetView();
+    const before = activeVariant();
+    mergeGraph(snapshot);
+    if (before !== activeVariant()) {
+      render();
+      restoreScroll(activeVariant());
+    } else {
+      renderTree();
+      linkArticle();
     }
+  }
+
+  function saveView() {
+    const selected = {};
+    const scroll = {};
+    for (const page of nodes) {
+      selected[page.id] = activeVariant(page)?.variantId;
+      for (const variant of Object.values(page.variants)) {
+        if (variant.scrollY) scroll[variant.variantId] = variant.scrollY;
+      }
+    }
+    try {
+      sessionStorage.setItem(viewKey, JSON.stringify({ currentId, selected, scroll }));
+    } catch {
+      // Page content is already safe in IndexedDB.
+    }
+  }
+
+  async function restoreSession() {
+    await migrateLegacySession();
+    mergeGraph(await graph.read());
+    const url = new URL(location.href);
+    const target = url.searchParams.get("n");
+    const term = new URLSearchParams(url.hash.slice(1)).get("open");
+    let view = {};
+    try { view = JSON.parse(sessionStorage.getItem(viewKey) || "{}"); } catch { /* New tab. */ }
+    const fallback = history.state?.sessionId === sessionId ? history.state.currentId
+      : view.currentId !== undefined ? view.currentId : currentId || nodes.at(-1)?.id;
+    currentId = nodeById(target || fallback)?.id || null;
+    for (const page of nodes) {
+      const selected = page.id === target ? url.searchParams.get("v") : view.selected?.[page.id];
+      for (const [key, variant] of Object.entries(page.variants)) {
+        if (variant.variantId === selected) page.activeKey = key;
+        variant.scrollY = view.scroll?.[variant.variantId] || variant.scrollY || 0;
+      }
+    }
+    const page = currentPage();
+    const variant = activeVariant(page);
+    if (variant) {
+      settings.length = variant.length;
+      settings.model = variant.model;
+      settings.effort = variant.effort || "";
+      if (term || typeof readStored().context !== "string") settings.context = variant.context || "";
+      if (contextInput) contextInput.value = settings.context;
+    }
+    if (page && term && target && term.length <= 400) {
+      await openPage(term, page.trail.concat(nodeTitle(page)), page, "replace");
+    } else if (page && (!variant || variant.status === "pending")) {
+      ensureVariant(page, variant || { ...settings }, false);
+    }
+    saveView();
   }
 
   async function copySessionLink() {
@@ -1617,4 +1636,14 @@
       statusNote.textContent = "The server did not answer.";
     }
   }
-})();
+})().catch(error => {
+  document.body.inert = false;
+  storageError(error);
+});
+
+function storageError(error) {
+  console.error("Shared session unavailable", error);
+  const note = document.getElementById("storage-error");
+  note.hidden = false;
+  note.textContent = "Could not access the session. Check browser storage and reload.";
+}

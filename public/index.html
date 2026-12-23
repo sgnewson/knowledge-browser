@@ -32,6 +32,7 @@
           <button type="button" id="open-tools" class="mobile-tab" aria-expanded="false" aria-controls="tools-panel">Page</button>
         </div>
         <main id="main">
+          <p id="storage-error" class="page-status error" role="alert" hidden></p>
           <section id="home" class="home">
             <h1>Knowledge Browser</h1>
             <form id="home-search" class="home-search" role="search">
@@ -50,6 +51,7 @@
             </form>
             <div class="home-notes">
               <p>Search a term, follow the links, or select any phrase and open it as a new page. Each link keeps the titles you came from, so the next page stays in context.</p>
+              <p>Ctrl-click or ⌘-click a link or history node to open it in another tab of this session.</p>
             </div>
             <p id="status-note" class="status-note" hidden></p>
           </section>
@@ -129,6 +131,6 @@
     </div>
 
     <script src="/markdown.js"></script>
-    <script src="/app.js"></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>
