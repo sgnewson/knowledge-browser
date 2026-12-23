@@ -73,17 +73,19 @@ npm run migrate:create -- add-some-column -j sql
 
 ### Vercel
 
-In the project → Settings → Build & Deployment → Override the build command:
+`vercel.json` runs `scripts/migrate-production.js` during the build. Only `VERCEL_ENV=production` applies pending migrations. Preview and development builds never migrate the database.
 
-```bash
-DATABASE_URL=$DATABASE_URL_UNPOOLED npx node-pg-migrate up
+Configure `DATABASE_URL_UNPOOLED` (direct Neon connection for the migration lock) and `DATABASE_URL` (runtime connection) for the same production database. The build runs pending migrations in a transaction and checks the runtime `page_logs` insert with `EXPLAIN` without writing a test record. Migration or verification errors fail the build. Keep migrations compatible with the previous app version: a deployment rollback does not roll back the database.
+
+The first migration creates `page_logs`. The second adds `blob_pathname` without removing older rows or their inline Markdown. Use `npm run migrate:create` for new files so their numeric prefixes sort after the existing 14-digit prefixes.
+
+If uploads succeed but Postgres reports `42703` for `blob_pathname`, the minimal repair is:
+
+```sql
+ALTER TABLE page_logs ADD COLUMN IF NOT EXISTS blob_pathname text;
 ```
 
-(or append `&& npm run build` if you have a real build step).
-
-Use the **direct / unpooled** connection string for migrations (`DATABASE_URL_UNPOOLED`). Neon injects both; the pooled one is for the app at runtime.
-
-The first migration (`migrations/20261221174446-initial-page-logs.sql`) creates the `page_logs` table.
+This fixes future inserts, not previously failed ones. The migration can still run after this repair.
 
 ## Page generation logging
 

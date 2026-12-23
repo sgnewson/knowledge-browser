@@ -8,7 +8,7 @@
     "start": "node server.js",
     "dev": "node server.js",
     "migrate": "node-pg-migrate up",
-    "migrate:create": "node-pg-migrate create",
+    "migrate:create": "node-pg-migrate create --migration-filename-format index",
     "migrate:down": "node-pg-migrate down",
     "test": "node --test"
   },
@@ -19,7 +19,8 @@
     "@neondatabase/serverless": "^1.2.2",
     "@vercel/blob": "^3.0.1",
     "@vercel/oidc": "^6.0.7",
-    "node-pg-migrate": "^9.0.1"
+    "node-pg-migrate": "^9.0.1",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "playwright-core": "1.66.1"

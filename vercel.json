@@ -1,4 +1,5 @@
 {
+  "buildCommand": "node scripts/migrate-production.js",
   "functions": {
     "api/page.js": {
       "maxDuration": 120

@@ -14,5 +14,8 @@ CREATE TABLE IF NOT EXISTS page_logs (
   error           text
 );
 
+-- Also upgrade tables created by earlier versions of this script.
+ALTER TABLE page_logs ADD COLUMN IF NOT EXISTS blob_pathname text;
+
 CREATE INDEX IF NOT EXISTS page_logs_created_at_idx ON page_logs (created_at DESC);
 CREATE INDEX IF NOT EXISTS page_logs_model_effort_idx ON page_logs (model, effort);
