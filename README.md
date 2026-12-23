@@ -19,6 +19,10 @@ Gateway mode reads `AI_GATEWAY_API_KEY` or `VERCEL_OIDC_TOKEN` from the environm
 
 The model key stays on the server. The browser never receives it. Do not put the model key in client files or commit it.
 
+## Tests
+
+Run `npm ci` and `npm test`. The browser tests use installed Google Chrome by default; set `CHROME_PATH` to use a different Chromium executable. Tests use simulated responses and need no model keys.
+
 ## Model key
 
 Set one of these environment variables before starting the server:

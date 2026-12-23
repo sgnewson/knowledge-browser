@@ -9,7 +9,8 @@
     "dev": "node server.js",
     "migrate": "node-pg-migrate up",
     "migrate:create": "node-pg-migrate create",
-    "migrate:down": "node-pg-migrate down"
+    "migrate:down": "node-pg-migrate down",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"
@@ -19,5 +20,8 @@
     "@vercel/blob": "^1.0.0",
     "@vercel/oidc": "^6.0.5",
     "node-pg-migrate": "^7.6.1"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
   }
 }

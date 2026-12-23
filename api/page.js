@@ -1,4 +1,5 @@
 import { getVercelOidcToken } from "@vercel/oidc";
+import { IncompletePageError } from "../lib/completion.js";
 import { extractTitle, fullPrompt, generatePage, parsePageRequest } from "../lib/gateway.js";
 import { logPageToDb } from "../lib/db.js";
 
@@ -69,7 +70,7 @@ export async function POST(request) {
             : status === 402 || status === 429
               ? "AI Gateway could not run that query. Check the team credits or spend limit, then try again."
               : "The model could not generate this page. Try again.";
-        send({ type: "error", error });
+        send({ type: "error", error: err instanceof IncompletePageError ? err.message : error });
       } finally {
         if (!closed) {
           closed = true;

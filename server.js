@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generatePiPage, parseStartup, piReady, printDevHelp } from "./lib/dev.js";
+import { checkOpenAIFinish, IncompletePageError, readPageStream } from "./lib/completion.js";
 import {
   DEFAULT_LENGTH,
   DEFAULT_MODEL,
@@ -269,9 +270,11 @@ async function handlePage(body, res) {
     console.error("model request failed:", message);
     sendEvent({
       type: "error",
-      error: config.kind === "pi"
-        ? "Pi could not generate this page. Check the model and try again."
-        : "The model could not generate this page. Check the server key and try again.",
+      error: err instanceof IncompletePageError
+        ? err.message
+        : config.kind === "pi"
+          ? "Pi could not generate this page. Check the model and try again."
+          : "The model could not generate this page. Check the server key and try again.",
     });
   } finally {
     if (!res.writableEnded) res.end();
@@ -323,6 +326,7 @@ async function generateOpenAICompatible(config, userPrompt, maxTokens, onDelta, 
   const contentType = response.headers.get("content-type") || "";
   if (contentType.includes("application/json")) {
     const data = await response.json();
+    checkOpenAIFinish(data);
     const text = data?.choices?.[0]?.message?.content;
     if (!text || typeof text !== "string") throw new Error("empty model response");
     const cleaned = stripFence(text);
@@ -330,19 +334,7 @@ async function generateOpenAICompatible(config, userPrompt, maxTokens, onDelta, 
     return cleaned;
   }
 
-  let text = "";
-  await readSseLines(response, (data) => {
-    if (data === "[DONE]") return;
-    const chunk = safeJson(data);
-    const piece = chunk?.choices?.[0]?.delta?.content;
-    if (typeof piece === "string" && piece) {
-      text += piece;
-      if (onDelta) onDelta(piece);
-    }
-  });
-
-  if (!text) throw new Error("empty model response");
-  return stripFence(text);
+  return stripFence(await readPageStream(response, "openai", onDelta));
 }
 
 async function generateAnthropic(config, userPrompt, maxTokens, onDelta, signal) {
@@ -369,17 +361,7 @@ async function generateAnthropic(config, userPrompt, maxTokens, onDelta, signal)
     throw new Error(`provider status ${response.status}`);
   }
 
-  let text = "";
-  await readSseLines(response, (data) => {
-    const event = safeJson(data);
-    if (event?.type === "content_block_delta" && event?.delta?.type === "text_delta" && typeof event.delta.text === "string") {
-      text += event.delta.text;
-      if (onDelta) onDelta(event.delta.text);
-    }
-  });
-
-  if (!text) throw new Error("empty model response");
-  return stripFence(text);
+  return stripFence(await readPageStream(response, "anthropic", onDelta));
 }
 
 async function generateGemini(config, userPrompt, maxTokens, onDelta, signal) {
@@ -406,57 +388,7 @@ async function generateGemini(config, userPrompt, maxTokens, onDelta, signal) {
     throw new Error(`provider status ${response.status}`);
   }
 
-  let text = "";
-  await readSseLines(response, (data) => {
-    const chunk = safeJson(data);
-    const parts = chunk?.candidates?.[0]?.content?.parts;
-    if (!Array.isArray(parts)) return;
-    const piece = parts.map((part) => (typeof part?.text === "string" ? part.text : "")).join("");
-    if (piece) {
-      text += piece;
-      if (onDelta) onDelta(piece);
-    }
-  });
-
-  if (!text) throw new Error("empty model response");
-  return stripFence(text);
-}
-
-async function readSseLines(response, onData) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("empty model response");
-  const decoder = new TextDecoder();
-  let buffer = "";
-  const handleLine = (line) => {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("data:")) return;
-    const payload = trimmed.slice(5).trim();
-    if (payload) onData(payload);
-  };
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || "";
-      for (const line of lines) handleLine(line);
-    }
-    buffer += decoder.decode();
-    if (buffer) {
-      for (const line of buffer.split(/\r?\n/)) handleLine(line);
-    }
-  } finally {
-    reader.releaseLock?.();
-  }
-}
-
-function safeJson(raw) {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return null;
-  }
+  return stripFence(await readPageStream(response, "gemini", onDelta));
 }
 
 function catalogModels() {

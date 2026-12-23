@@ -428,6 +428,18 @@
     return variant?.title || node?.query || "Untitled";
   }
 
+  function storedContext(variant, key) {
+    if (typeof variant.context === "string") return variant.context;
+    // Older sessions stored the reader context only in the variant key.
+    try {
+      const context = JSON.parse(key)?.[3];
+      if (typeof context === "string") return context;
+    } catch {
+      // Legacy keys may not be JSON.
+    }
+    return "";
+  }
+
   function variantKey(spec = settings) {
     return JSON.stringify([spec.length, spec.model, spec.effort || "", (spec.context || "").trim()]);
   }
@@ -507,6 +519,7 @@
           length: variant.length || page.length || "medium",
           model: variant.model || settings.model,
           effort: variant.effort || "",
+          context: variant.context || "",
         };
       }
     }
@@ -536,6 +549,11 @@
     const existing = siblings.find((node) => node && node.query.toLowerCase() === query.toLowerCase());
     if (existing) {
       if (parent) parent.activeChildId = existing.id;
+      // A fresh search or link uses the current reader context, unlike Back/Forward.
+      if ((activeVariant(existing)?.context || "").trim() !== settings.context.trim()) {
+        abortVariant(existing, existing.activeKey, true);
+        ensureVariant(existing, { ...settings }, false);
+      }
       moveTo(existing.id, "push");
       return;
     }
@@ -633,6 +651,8 @@
     const paint = () => {
       if (!stillCurrent() || currentPage() !== page || page.activeKey !== key) return;
       const variant = page.variants[key];
+      // A queued frame can run after the stream has already completed or failed.
+      if (variant.status !== "loading" && variant.status !== "streaming") return;
       pageStatus.hidden = false;
       pageStatus.className = "page-status";
       pageStatus.textContent = loadingLabel(variant);
@@ -672,7 +692,7 @@
         try {
           event = JSON.parse(dataLines.join("\n"));
         } catch {
-          return;
+          throw new Error("The page stream was unreadable. Try regenerating.");
         }
         if (!stillCurrent()) return;
         if (event.type === "prompt" && typeof event.prompt === "string") {
@@ -719,7 +739,8 @@
       }
 
       if (!stillCurrent()) return;
-      const data = doneEvent || {};
+      if (!doneEvent) throw new Error("The stream ended before the page was complete. Try regenerating.");
+      const data = doneEvent;
       const finalMarkdown = KnowledgeMarkdown.stripOuterFence(data.markdown || markdown).trim();
       if (!finalMarkdown) {
         throw new Error("This page could not be generated.");
@@ -734,6 +755,7 @@
         length: data.length || spec.length,
         model: data.model || spec.model,
         effort: data.effort || spec.effort || "",
+        context: spec.context || "",
         prompt: data.prompt || page.variants[key]?.prompt || "",
       };
       cache.set(cacheKey(page.query, page.trail, spec), content);
@@ -792,6 +814,8 @@
         settings.length = variant.length || page.length || settings.length;
         settings.model = variant.model || settings.model;
         settings.effort = variant.effort || "";
+        settings.context = variant.context || "";
+        if (contextInput) contextInput.value = settings.context;
         saveSettings();
         syncControls();
       }
@@ -893,8 +917,8 @@
     if (variant.status === "error") {
       pageStatus.hidden = false;
       pageStatus.className = "page-status error";
-      pageStatus.textContent = variant.error;
-      pageBody.innerHTML = pageMarkup(page, variant, `<h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1><p>The page was not generated. You can go back, change the settings, or try again.</p>`);
+      pageStatus.textContent = variant.html ? `Incomplete page. ${variant.error}` : variant.error;
+      pageBody.innerHTML = pageMarkup(page, variant, variant.html || `<h1>${KnowledgeMarkdown.escapeHtml(page.query)}</h1><p>The page was not generated. You can go back, change the settings, or try again.</p>`);
       return;
     }
 
@@ -1433,6 +1457,7 @@
           length: variant.length || "medium",
           model: variant.model || settings.model,
           effort: variant.effort || "",
+          context: storedContext(variant, key),
         };
         if (variant.status === "ready" && typeof variant.markdown === "string") {
           const ready = {
@@ -1462,11 +1487,12 @@
             ...spec,
           };
         } else if (variant.status === "error") {
+          const markdown = typeof variant.markdown === "string" ? variant.markdown : "";
           variants[key] = {
             status: "error",
             title: variant.title || raw.query,
-            markdown: "",
-            html: "",
+            markdown,
+            html: KnowledgeMarkdown.renderMarkdown(markdown),
             error: typeof variant.error === "string" && variant.error ? variant.error : "This page could not be generated.",
             scrollY: 0,
             ...spec,
@@ -1499,6 +1525,10 @@
       settings.length = variant?.length || page?.length || settings.length;
       settings.model = variant?.model || settings.model;
       settings.effort = variant?.effort || "";
+      if (variant && typeof readStored().context !== "string") {
+        settings.context = variant.context;
+        if (contextInput) contextInput.value = settings.context;
+      }
     }
     if (page && (!variant || variant.status === "pending")) {
       ensureVariant(page, variant || { ...settings }, false);
@@ -1535,6 +1565,7 @@
                 length: variant.length,
                 model: variant.model,
                 effort: variant.effort || "",
+                context: variant.context || "",
                 prompt: variant.prompt || "",
               },
             ];
