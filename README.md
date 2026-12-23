@@ -6,7 +6,7 @@ The deployed app is locked with Vercel Authentication. Opening it requires a log
 
 ## Start
 
-Use Node.js 22 or newer and run `npm ci` before starting.
+Use Node.js 22.12.0 or newer and run `npm ci` before starting.
 
 ```bash
 cd /home/scott/Work/knowledge-browser
@@ -68,7 +68,7 @@ Schema changes are managed with [node-pg-migrate](https://github.com/salsita/nod
 npm run migrate
 
 # Create a new migration
-npm run migrate:create add-some-column --sql
+npm run migrate:create -- add-some-column -j sql
 ```
 
 ### Vercel
