@@ -6,6 +6,8 @@ The deployed app is locked with Vercel Authentication. Opening it requires a log
 
 ## Start
 
+Use Node.js 22 or newer and run `npm ci` before starting.
+
 ```bash
 cd /home/scott/Work/knowledge-browser
 node server.js --provider gateway
@@ -81,4 +83,6 @@ Every successful or failed page generation on the deployed Vercel function is lo
 
 Stored fields: query, trail, length, model, effort, first_token_ms, last_token_ms, response size, blob_pathname (key to the markdown in Vercel Blob), and any error. The full markdown lives in Vercel Blob; only the pathname is kept in Postgres.
 
-Logging is fire-and-forget and does not affect the response stream or the UI. If no database URL is set, it falls back to the console log.
+Connect a **private** Vercel Blob store to the project. The SDK uses `BLOB_STORE_ID` with Vercel OIDC or a `BLOB_READ_WRITE_TOKEN` for that store. A public store cannot accept private uploads. If an upload fails, the log row has a null `blob_pathname`.
+
+The function waits for logging before sending the final event. If no database URL is set, it logs to the console without uploading Markdown.
