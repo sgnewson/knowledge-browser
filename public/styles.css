@@ -173,7 +173,7 @@ body.is-resizing {
   right: 0;
 }
 
-.history-bar #clear-history {
+.history-bar #new-session {
   align-self: center;
   margin-top: 8px;
 }

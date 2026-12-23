@@ -173,11 +173,48 @@ test("two tabs following an unopened link share a single generation", async t =>
   assert.equal(tabs[0].url(), tabs[1].url());
   const counts = await Promise.all(tabs.map(tab => tab.evaluate(() => requests.length)));
   assert.equal(counts[0] + counts[1], 1);
+});
+
+test("New Session preserves the old graph for Back, bookmarks and other tabs", async t => {
+  const page = await openBrowser(t);
+  await search(page, "Root");
+  const other = await newTab(page, '[data-term="Alpha"]');
+  await settle(other);
+  await page.click('[data-term="Alpha"]');
+  await page.waitForSelector('#page-body h1:text-is("Alpha")');
+  await page.click('[data-length="short"]');
+  await settle(page);
+  const bookmark = new URL(page.url());
+  assert.ok(bookmark.searchParams.has("v"));
+
   await page.getByRole("button", { name: "New Session" }).click();
-  for (const tab of tabs) {
-    await tab.waitForSelector("#home");
-    assert.equal(new URL(tab.url()).searchParams.has("n"), false);
-  }
+  await page.waitForSelector('body[data-ready] #home');
+  const fresh = new URL(page.url());
+  assert.ok(fresh.searchParams.get("s"));
+  assert.notEqual(fresh.searchParams.get("s"), bookmark.searchParams.get("s"));
+  assert.deepEqual([...fresh.searchParams.keys()], ["s"]);
+  assert.equal(await page.locator(".graph-node").count(), 0);
+  assert.equal(await other.textContent(".graph-node.is-current"), "Alpha");
+
+  await page.goBack();
+  await settle(page);
+  assert.equal(page.url(), bookmark.href);
+  assert.equal(await page.textContent("#page-body h1"), "Alpha");
+  assert.equal(await page.locator(".graph-node").count(), 2);
+  await page.goForward();
+  await page.waitForSelector('body[data-ready] #home');
+  assert.equal(page.url(), fresh.href);
+  await search(page, "Separate");
+  assert.equal(await page.locator(".graph-node").count(), 1);
+  assert.equal(await other.locator(".graph-node").count(), 2);
+
+  const reopened = await page.context().newPage();
+  await reopened.goto(bookmark.href);
+  await settle(reopened);
+  assert.equal(await reopened.textContent("#page-body h1"), "Alpha");
+  assert.equal(await reopened.getAttribute('[data-length="short"]', "aria-pressed"), "true");
+  assert.equal(await reopened.locator(".graph-node").count(), 2);
+  assert.equal(await reopened.evaluate(() => requests.length), 0);
 });
 
 test("a waiting tab takes over when the generating tab closes", async t => {

@@ -39,7 +39,7 @@ import { openGraph } from "./session.js";
   const regenBtn = document.getElementById("regen-btn");
   const debugBtn = document.getElementById("debug-btn");
   const sessionBtn = document.getElementById("session-id");
-  const clearHistoryBtn = document.getElementById("clear-history");
+  const newSessionBtn = document.getElementById("new-session");
   const helpOverlay = document.getElementById("help-overlay");
   const drawerBackdrop = document.getElementById("drawer-backdrop");
   const openHistoryBtn = document.getElementById("open-history");
@@ -94,9 +94,9 @@ import { openGraph } from "./session.js";
   bindToolsResize();
   bindMobileDrawers();
 
-  clearHistoryBtn?.addEventListener("click", () => {
-    resetView();
-    graph.clear().catch(storageError);
+  newSessionBtn.addEventListener("click", () => {
+    // Keep the current node in browser history and leave its graph intact.
+    location.assign(`${location.pathname}?s=${newSessionId()}`);
   });
 
   function resetView() {
@@ -1379,7 +1379,10 @@ import { openGraph } from "./session.js";
 
   function readSessionId() {
     const fromUrl = new URL(location.href).searchParams.get("s");
-    if (fromUrl && /^[a-zA-Z0-9_-]{8,64}$/.test(fromUrl)) return fromUrl;
+    return fromUrl && /^[a-zA-Z0-9_-]{8,64}$/.test(fromUrl) ? fromUrl : newSessionId();
+  }
+
+  function newSessionId() {
     return crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   }
 

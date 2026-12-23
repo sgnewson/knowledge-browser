@@ -100,7 +100,6 @@ export async function openGraph(session) {
 
     async put(nodeId, key, variant) {
       const saved = await transaction("readwrite", async (nodes, variants) => {
-        // A late completion must not resurrect a cleared session.
         if (!await result(nodes.index("id").count([session, nodeId]))) return false;
         variants.put(variantRecord(nodeId, key, variant));
         return true;
@@ -115,15 +114,6 @@ export async function openGraph(session) {
         const existing = await transaction("readonly", (_, variants) => result(variants.get([session, nodeId, key])));
         if (!signal.aborted) await run(existing);
       });
-    },
-
-    async clear() {
-      await transaction("readwrite", async (nodes, variants) => {
-        await Promise.all([nodes, variants].map(async store => {
-          for (const key of await result(store.index("session").getAllKeys(session))) store.delete(key);
-        }));
-      });
-      channel.postMessage(null);
     },
   };
 }
