@@ -173,7 +173,7 @@ test("two tabs following an unopened link share a single generation", async t =>
   assert.equal(tabs[0].url(), tabs[1].url());
   const counts = await Promise.all(tabs.map(tab => tab.evaluate(() => requests.length)));
   assert.equal(counts[0] + counts[1], 1);
-  await page.click("#clear-history");
+  await page.getByRole("button", { name: "New Session" }).click();
   for (const tab of tabs) {
     await tab.waitForSelector("#home");
     assert.equal(new URL(tab.url()).searchParams.has("n"), false);

@@ -23,7 +23,7 @@ The model key stays on the server. The browser never receives it. Do not put the
 
 ## Browsing in multiple tabs
 
-Ctrl-click, Cmd-click, middle-click, or use the browser’s link menu on an article link or history node. Each tab navigates independently, with its own Back/Forward history, selected variants, and scroll positions. The graph and generated pages are shared. **Clear** clears the session in every tab.
+Ctrl-click, Cmd-click, middle-click, or use the browser’s link menu on an article link or history node. Each tab navigates independently, with its own Back/Forward history, selected variants, and scroll positions. The graph and generated pages are shared. **New Session** clears the current session’s history in every tab.
 
 A bookmark like `/?s=<session>&n=<node>` opens that node. Non-default variants add `&v=<variant>`. An unexplored link uses a temporary `#open=…` fragment until the destination tab creates or finds the child. Rendering a link does not generate its page.
 
